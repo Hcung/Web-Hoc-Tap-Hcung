@@ -1,0 +1,151 @@
+/*
+  Hcung · Góp ý và báo lỗi
+
+  Trang này có hai chế độ, cùng một cơ chế gửi:
+
+      Góp ý     nội dung + ảnh đính kèm
+      Báo lỗi   mô tả + mức độ + ảnh chụp màn hình
+
+  ## Vì sao phải có đường dự phòng
+
+  Web chạy tĩnh trên GitHub, còn server nhận góp ý nằm trên máy của thầy và thường tắt.
+  Nên thứ tự là:
+
+      1. có server  → gửi thẳng, lưu vào admin-data/feedback/
+      2. không có   → lưu vào localStorage của máy đang dùng, kèm nút sao chép nội dung
+                      để học sinh gửi qua Zalo/Messenger, và nút thử lại
+
+  Không có bước nào giả vờ đã gửi. Nếu chưa tới được server thì trang nói rõ là chưa tới.
+
+  ## Giới hạn tệp
+
+  Ảnh chụp màn hình điện thoại thường 1–3 MB. Giới hạn 4 MB tổng và 5 tệp là đủ cho một
+  báo lỗi, đồng thời không làm nghẽn đường truyền của server ở nhà.
+*/
+'use strict';
+
+const Feedback = {
+  kind: 'gopy',        // 'gopy' | 'baoloi'
+  files: [],           // [{ name, type, size, data }]
+  sending: false,
+  queueKey: 'hcung_feedback_queue_v1',
+  maxFiles: 5,
+  maxTotal: 4 * 1024 * 1024,   // 4 MB
+
+  reset() {
+    this.files = [];
+    this.sending = false;
+  },
+
+  totalSize() {
+    return this.files.reduce((n, f) => n + f.size, 0);
+  },
+
+  /**
+   * Đọc tệp thành base64 để gửi được qua JSON.
+   *
+   * Trả về danh sách lỗi thay vì ném, để form hiện được đúng tệp nào bị từ chối và vì sao.
+   */
+  async addFiles(fileList) {
+    const errors = [];
+    const room = this.maxTotal - this.totalSize();
+
+    for (const f of fileList) {
+      if (this.files.length >= this.maxFiles) {
+        errors.push(`${f.name}: tối đa ${this.maxFiles} tệp`);
+        continue;
+      }
+      if (!f.type.startsWith('image/') && f.type !== 'application/pdf' && !f.type.startsWith('text/')) {
+        errors.push(`${f.name}: chỉ nhận ảnh, PDF hoặc tệp văn bản`);
+        continue;
+      }
+      if (f.size > room) {
+        errors.push(`${f.name}: vượt quá ${(this.maxTotal / 1024 / 1024).toFixed(0)} MB tổng cộng`);
+        continue;
+      }
+      const data = await new Promise((resolve, reject) => {
+        const r = new FileReader();
+        r.onload = () => resolve(String(r.result).split(',')[1] || '');
+        r.onerror = () => reject(new Error('không đọc được tệp'));
+        r.readAsDataURL(f);
+      }).catch(() => null);
+
+      if (data == null) {
+        errors.push(`${f.name}: không đọc được`);
+        continue;
+      }
+      this.files.push({ name: f.name, type: f.type, size: f.size, data });
+    }
+    return errors;
+  },
+
+  removeFile(i) {
+    this.files.splice(i, 1);
+  },
+
+  /** Nội dung để dán vào Zalo khi không gửi được. */
+  asText(text, severity) {
+    const lines = [];
+    lines.push(this.kind === 'baoloi' ? 'BÁO LỖI' : 'GÓP Ý');
+    if (this.kind === 'baoloi' && severity) lines.push('Mức độ: ' + severity);
+    lines.push('');
+    lines.push(text);
+    lines.push('');
+    lines.push('Trang: ' + location.href);
+    if (this.files.length) {
+      lines.push('Tệp đính kèm: ' + this.files.map((f) => f.name).join(', ')
+        + ' (cần gửi kèm ảnh riêng)');
+    }
+    return lines.join('\n');
+  },
+
+  /** Gửi lên server. Trả về { sent, saved, error }. */
+  async submit(payload) {
+    const api = (typeof window !== 'undefined' && window.HCUNG_ADMIN)
+      ? String(window.HCUNG_ADMIN).replace(/\/$/, '')
+      : '';
+
+    if (api) {
+      try {
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), 20000);
+        const res = await fetch(api + '/api/feedback', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+          signal: ctrl.signal,
+        });
+        clearTimeout(timer);
+        if (res.ok) return { sent: true, saved: false };
+        throw new Error('HTTP ' + res.status);
+      } catch (e) {
+        /* server tắt hoặc lỗi mạng: rơi xuống nhánh lưu tạm */
+        this.enqueue(payload);
+        return { sent: false, saved: true, error: e.message };
+      }
+    }
+
+    this.enqueue(payload);
+    return { sent: false, saved: true };
+  },
+
+  enqueue(payload) {
+    try {
+      const q = JSON.parse(localStorage.getItem(this.queueKey) || '[]');
+      q.push({ ...payload, at: new Date().toISOString() });
+      localStorage.setItem(this.queueKey, JSON.stringify(q.slice(-20)));
+    } catch { /* hết dung lượng: không còn chỗ lưu tạm */ }
+  },
+
+  queue() {
+    try {
+      return JSON.parse(localStorage.getItem(this.queueKey) || '[]');
+    } catch {
+      return [];
+    }
+  },
+
+  clearQueue() {
+    localStorage.removeItem(this.queueKey);
+  },
+};

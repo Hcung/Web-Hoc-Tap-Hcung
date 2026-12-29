@@ -144,7 +144,7 @@ function hashOf() {
   return p.join('/');
 }
 
-const TABS = ['board', 'arena', 'english', 'progress'];
+const TABS = ['board', 'arena', 'english', 'progress', 'gopy'];
 
 function fromHash() {
   const raw = (location.hash || '#home').replace(/^#/, '');
@@ -179,6 +179,7 @@ function paint(push = true) {
   else if (tab === 'arena') renderArena(v);
   else if (tab === 'english') renderEnglish(v);
   else if (tab === 'progress') renderProgress(v);
+  else if (tab === 'gopy') renderFeedback(v);
   else render(v);
 
   if (push) {
@@ -1347,6 +1348,203 @@ function pickGrammar(group) {
   const pool = group ? all.filter((g) => g.group === group) : all;
   const p = pool.length ? pool : all;
   return p[Math.floor(Math.random() * p.length)];
+}
+
+/* ─────────────────────────────────────────────── góp ý & báo lỗi */
+
+/**
+ * Một trang, ba phần.
+ *
+ * Gửi được lên server thì lưu vào admin-data/feedback/ để thầy đọc trong bảng quản trị.
+ * Không gửi được thì lưu vào máy học sinh kèm nút sao chép — và nói rõ là chưa gửi, chứ
+ * không giả vờ thành công.
+ */
+function renderFeedback(root) {
+  root.appendChild(el('div', 'sect-title',
+    '<h2>Góp ý & báo lỗi</h2><span class="sub">giúp web tốt hơn — đọc hết trong bảng quản trị</span>'));
+
+  const box = el('div', 'grid');
+
+  /* ── phần 1: loại và nội dung ── */
+  const s1 = el('section', 'card');
+  s1.innerHTML = `
+    <div class="card-h"><h3>1. Nội dung góp ý</h3></div>
+    <div class="seg" id="fb-kind">
+      <button class="seg-b active" data-kind="gopy">Góp ý</button>
+      <button class="seg-b" data-kind="baoloi">Báo lỗi</button>
+    </div>
+    <label class="fld"><span id="fb-label">Bạn muốn góp ý điều gì?</span>
+      <textarea id="fb-text" rows="5" maxlength="4000"
+        placeholder="Ví dụ: câu 12 phần Hoá chương 3 có đáp án sai, đáng lẽ phải là C."></textarea></label>
+    <p class="tiny" id="fb-count">0/4000</p>`;
+  box.appendChild(s1);
+
+  const kindSeg = $('#fb-kind', s1);
+  const label = $('#fb-label', s1);
+  const textarea = $('#fb-text', s1);
+  const counter = $('#fb-count', s1);
+
+  $$('.seg-b', kindSeg).forEach((b) => b.addEventListener('click', () => {
+    Feedback.kind = b.dataset.kind;
+    $$('.seg-b', kindSeg).forEach((x) => x.classList.toggle('active', x === b));
+    label.textContent = Feedback.kind === 'baoloi'
+      ? 'Lỗi gì, ở đâu, bạn đang làm gì khi gặp lỗi?'
+      : 'Bạn muốn góp ý điều gì?';
+    textarea.placeholder = Feedback.kind === 'baoloi'
+      ? 'Ví dụ: bấm Nộp bài ở đề Hoá thì trang trắng, điện thoại Samsung, Chrome.'
+      : 'Ví dụ: câu 12 phần Hoá chương 3 có đáp án sai, đáng lẽ phải là C.';
+    s3.hidden = Feedback.kind !== 'baoloi';
+  }));
+
+  textarea.addEventListener('input', () => {
+    counter.textContent = textarea.value.length + '/4000';
+  });
+
+  /* ── phần 2: đính kèm ── */
+  const s2 = el('section', 'card');
+  s2.innerHTML = `
+    <div class="card-h"><h3>2. Hình ảnh / tệp đính kèm</h3>
+      <span class="spacer"></span><span class="tiny" id="fb-size">0 / 4 MB</span></div>
+    <p class="tiny">Ảnh chụp màn hình, ảnh đề bài, PDF. Tối đa 5 tệp, 4 MB tổng.</p>
+    <input type="file" id="fb-file" accept="image/*,.pdf,.txt" multiple hidden>
+    <div class="q-actions" style="margin-top:10px">
+      <button class="btn" id="fb-pick">Chọn tệp</button>
+    </div>
+    <div id="fb-files" class="file-list"></div>`;
+  box.appendChild(s2);
+
+  const fileInput = $('#fb-file', s2);
+  const filesBox = $('#fb-files', s2);
+  const sizeLabel = $('#fb-size', s2);
+
+  const paintFiles = () => {
+    filesBox.innerHTML = '';
+    sizeLabel.textContent = (Feedback.totalSize() / 1024 / 1024).toFixed(1) + ' / 4 MB';
+    Feedback.files.forEach((f, i) => {
+      const row = el('div', 'file-row');
+      if (f.type.startsWith('image/')) {
+        const img = document.createElement('img');
+        img.src = 'data:' + f.type + ';base64,' + f.data;
+        img.alt = f.name;
+        row.appendChild(img);
+      } else {
+        row.appendChild(el('span', 'file-icon', '📄'));
+      }
+      const name = el('span', 'file-name');
+      name.textContent = f.name + ' · ' + (f.size / 1024).toFixed(0) + ' KB';
+      row.appendChild(name);
+
+      const del = el('button', 'btn sm ghost', 'Xoá');
+      del.addEventListener('click', () => {
+        Feedback.removeFile(i);
+        paintFiles();
+      });
+      row.appendChild(del);
+      filesBox.appendChild(row);
+    });
+  };
+
+  $('#fb-pick', s2).addEventListener('click', () => fileInput.click());
+  fileInput.addEventListener('change', async () => {
+    const errs = await Feedback.addFiles(fileInput.files);
+    fileInput.value = '';
+    paintFiles();
+    errs.forEach((e) => toast(e, 'bad'));
+  });
+
+  /* ── phần 3: mức độ, chỉ hiện khi báo lỗi ── */
+  const s3 = el('section', 'card');
+  s3.hidden = true;
+  s3.innerHTML = `
+    <div class="card-h"><h3>3. Báo lỗi</h3></div>
+    <label class="fld"><span>Mức độ</span>
+      <select id="fb-sev" class="sel">
+        <option value="nhe">Nhẹ — vẫn dùng được, chỉ khó chịu</option>
+        <option value="vua" selected>Vừa — một phần không dùng được</option>
+        <option value="nang">Nặng — không làm bài được</option>
+      </select></label>
+    <label class="fld"><span>Thiết bị và trình duyệt (tự điền, sửa được)</span>
+      <input id="fb-env" type="text"></label>`;
+  box.appendChild(s3);
+
+  s3.querySelector('#fb-env').value =
+    (navigator.userAgentData?.platform || navigator.platform || 'không rõ')
+    + ' · ' + (navigator.userAgent.includes('Mobile') ? 'điện thoại' : 'máy tính')
+    + ' · ' + (navigator.userAgent.match(/(Chrome|Firefox|Safari|Edge)\/[\d.]+/) || ['trình duyệt khác'])[0];
+
+  /* ── gửi ── */
+  const send = el('section', 'card');
+  send.innerHTML = `
+    <div class="q-actions" style="margin-top:0">
+      <button class="btn primary" id="fb-send">Gửi</button>
+      <button class="btn ghost" id="fb-copy">Sao chép nội dung</button>
+    </div>
+    <p class="tiny" id="fb-status" style="margin-top:10px">
+      Góp ý được gửi tới máy của thầy. Nếu máy đó đang tắt, nội dung được lưu trên máy bạn
+      và có thể sao chép để gửi qua Zalo.</p>`;
+  box.appendChild(send);
+  root.appendChild(box);
+
+  const status = $('#fb-status', send);
+
+  $('#fb-copy', send).addEventListener('click', async () => {
+    const text = Feedback.asText(textarea.value.trim() || '(chưa viết nội dung)',
+      s3.hidden ? '' : s3.querySelector('#fb-sev').value);
+    try {
+      await navigator.clipboard.writeText(text);
+      toast('Đã sao chép — dán vào Zalo hoặc tin nhắn', 'ok');
+    } catch {
+      toast('Trình duyệt không cho sao chép — bôi đen và Ctrl+C', 'bad');
+    }
+  });
+
+  $('#fb-send', send).addEventListener('click', async () => {
+    const text = textarea.value.trim();
+    if (text.length < 8) {
+      toast('Viết ít nhất 8 ký tự để thầy hiểu bạn muốn nói gì', 'bad');
+      textarea.focus();
+      return;
+    }
+    if (Feedback.sending) return;
+    Feedback.sending = true;
+
+    const btn = $('#fb-send', send);
+    btn.disabled = true;
+    btn.textContent = 'Đang gửi…';
+
+    const payload = {
+      kind: Feedback.kind,
+      text,
+      severity: s3.hidden ? '' : s3.querySelector('#fb-sev').value,
+      env: s3.hidden ? '' : s3.querySelector('#fb-env').value,
+      page: location.href,
+      files: Feedback.files.map((f) => ({ name: f.name, type: f.type, data: f.data })),
+      at: new Date().toISOString(),
+    };
+
+    const r = await Feedback.submit(payload);
+
+    btn.disabled = false;
+    btn.textContent = 'Gửi';
+    Feedback.sending = false;
+
+    if (r.sent) {
+      status.textContent = 'Đã gửi. Thầy sẽ đọc trong bảng quản trị.';
+      status.style.color = 'var(--ok)';
+      textarea.value = '';
+      counter.textContent = '0/4000';
+      Feedback.files = [];
+      paintFiles();
+      toast('Đã gửi góp ý', 'ok');
+    } else {
+      status.textContent = 'Chưa gửi được (máy thầy đang tắt). Nội dung đã lưu trên máy bạn — '
+        + 'bấm "Sao chép nội dung" để gửi qua Zalo, hoặc thử lại sau.';
+      status.style.color = 'var(--bad)';
+      toast('Chưa gửi được — đã lưu tạm trên máy', 'bad');
+    }
+  });
+
+  paintFiles();
 }
 
 /* ─────────────────────────────────────────────── tiến độ */
