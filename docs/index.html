@@ -6,30 +6,23 @@
 <meta name="color-scheme" content="dark light">
 <meta name="theme-color" content="#0b1020">
 <title>Hcung · Web Học Tập</title>
+<meta name="description" content="Ôn thi tốt nghiệp THPT: 1.095 câu luyện tập, 376 đề thật, 1.969 từ vựng, 806 câu ngữ pháp. Chạy được không cần server.">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><text y='26' font-size='26'>&#128218;</text></svg>">
+
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap" rel="stylesheet">
+
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" crossorigin="anonymous">
 <link rel="stylesheet" href="app.css">
 </head>
 <body>
 
-<div id="maintenance" class="maintenance" hidden>
-  <div class="mnt-inner">
-    <div class="mnt-badge">BẢO TRÌ</div>
-    <h1 id="mnt-title">Đang bảo trì</h1>
-    <p id="mnt-body">Hệ thống đang nâng cấp. Vui lòng quay lại sau ít phút.</p>
-    <div class="mnt-bar"><i></i></div>
-    <p class="mnt-foot">Tự động thử lại mỗi 20 giây</p>
-  </div>
-</div>
-
 <header class="topbar">
   <div class="wrap topbar-inner">
     <a class="brand" href="#" data-go="home">
       <span class="brand-mark" aria-hidden="true">
-        <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
           <path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/>
           <path d="M4 20.5A2.5 2.5 0 0 1 6.5 18H20"/>
         </svg>
@@ -54,96 +47,36 @@
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 20.5A2.5 2.5 0 0 1 6.5 18H20"/></svg>
         <span>Tiếng Anh</span>
       </button>
-      <button class="tab" data-go="board" role="tab" aria-selected="false">
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 21h8"/><path d="M12 17v4"/><path d="M7 4h10v5a5 5 0 0 1-10 0z"/><path d="M17 5h3v2a3 3 0 0 1-3 3"/><path d="M7 5H4v2a3 3 0 0 0 3 3"/></svg>
-        <span>Bảng</span>
-      </button>
-      <button class="tab" data-go="events" role="tab" aria-selected="false">
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 2v3"/><path d="m5 5 2 2"/><path d="m19 5-2 2"/><circle cx="12" cy="13" r="7"/><path d="M12 10v3l2 2"/></svg>
-        <span>Event</span>
-      </button>
-      <button class="tab" data-go="admin" role="tab" aria-selected="false" id="tab-admin" hidden>
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 2 4 6v6c0 5 3.5 8.5 8 10 4.5-1.5 8-5 8-10V6z"/></svg>
-        <span>Admin</span>
+      <button class="tab" data-go="progress" role="tab" aria-selected="false">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="m7 14 4-4 3 3 5-6"/></svg>
+        <span>Tiến độ</span>
       </button>
     </nav>
 
     <div class="topbar-right">
-      <div class="chip streak" id="streak-chip" title="Chuỗi ngày học">
-        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 2s5 4 5 9a5 5 0 0 1-10 0c0-2 1-3 1-3s.5 2 2 2c0-3 2-6 2-8z"/></svg>
-        <b id="streak-n">0</b>
-      </div>
-      <div class="chip points" id="points-chip" title="Điểm hôm nay">
-        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v10M9 10h6M9 14h6"/></svg>
-        <b id="points-n">0</b>
-      </div>
-      <button class="avatar-btn" id="avatar-btn" aria-label="Tài khoản"><span id="avatar-initial">?</span></button>
+      <div class="chip" id="points-chip" title="Điểm của bạn">0.00</div>
     </div>
   </div>
 </header>
 
-<div class="annbar" id="annbar" hidden>
-  <div class="wrap annbar-in">
-    <span class="annbar-dot" aria-hidden="true"></span>
-    <div class="annbar-txt"><b id="ann-title"></b><span id="ann-body"></span></div>
-    <button class="annbar-x" id="ann-x" aria-label="Đóng thông báo">&times;</button>
-  </div>
-</div>
-
 <main class="wrap main" id="view"></main>
-
-<div class="sheet" id="sheet-auth" hidden>
-  <div class="sheet-scrim" data-close></div>
-  <div class="sheet-card" role="dialog" aria-modal="true" aria-labelledby="auth-title">
-    <button class="sheet-x" data-close aria-label="Đóng">&times;</button>
-    <h2 id="auth-title">Tài khoản</h2>
-    <p class="muted" id="auth-sub">Chọn nhanh hoặc đăng nhập để giữ tiến độ trên nhiều máy.</p>
-
-    <div class="seg" id="auth-seg">
-      <button class="seg-b active" data-auth="guest">Học ngay</button>
-      <button class="seg-b" data-auth="login">Đăng nhập</button>
-      <button class="seg-b" data-auth="register">Tạo tài khoản</button>
-    </div>
-
-    <div id="auth-guest" class="auth-pane">
-      <label class="fld"><span>Tên hiển thị</span><input id="g-name" maxlength="24" placeholder="Ví dụ: Minh Anh"></label>
-      <button class="btn primary wide" id="g-go">Bắt đầu học</button>
-      <p class="tiny">Không cần email, không cần số điện thoại. Hệ thống không lưu IP.</p>
-    </div>
-
-    <div id="auth-login" class="auth-pane" hidden>
-      <label class="fld"><span>Tên đăng nhập</span><input id="l-user" autocomplete="username" maxlength="24"></label>
-      <label class="fld"><span>Mật khẩu</span><input id="l-pass" type="password" autocomplete="current-password"></label>
-      <button class="btn primary wide" id="l-go">Đăng nhập</button>
-    </div>
-
-    <div id="auth-register" class="auth-pane" hidden>
-      <label class="fld"><span>Tên đăng nhập</span><input id="r-user" autocomplete="username" maxlength="24"></label>
-      <label class="fld"><span>Mật khẩu</span><input id="r-pass" type="password" autocomplete="new-password"></label>
-      <label class="fld"><span>Tên hiển thị</span><input id="r-name" maxlength="24"></label>
-      <button class="btn primary wide" id="r-go">Tạo tài khoản</button>
-      <p class="tiny">Tiến độ đang học trên máy này sẽ được giữ lại.</p>
-    </div>
-
-    <div class="auth-msg" id="auth-msg" hidden></div>
-    <button class="btn ghost wide" id="logout-btn" hidden>Đăng xuất</button>
-  </div>
-</div>
 
 <div class="toasts" id="toasts" aria-live="polite"></div>
 
-<div class="nudge" id="nudge" hidden>
-  <div class="nudge-in">
-    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 9v4"/><path d="M12 17h.01"/><circle cx="12" cy="12" r="9"/></svg>
-    <div><b id="nudge-title">Mastery đang bị giới hạn</b><span id="nudge-body"></span></div>
-    <button class="nudge-x" data-close aria-label="Đóng">&times;</button>
-  </div>
-</div>
+<!-- dữ liệu: nạp bằng thẻ script, đúng cách web Vật lí 12 đang chạy -->
+<script src="data/bank.js"></script>
+<script src="data/vocab.js"></script>
+<script src="data/grammar.js"></script>
+<script src="data/exam-index.js"></script>
+<script src="data.js"></script>
+<script src="core.js"></script>
 
+<!-- KaTeX: công thức chỉ hiện đúng khi thư viện này có mặt -->
 <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js" crossorigin="anonymous"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" crossorigin="anonymous"></script>
+
 <script src="config.js"></script>
-<script src="path.js"></script>
+<script src="status.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

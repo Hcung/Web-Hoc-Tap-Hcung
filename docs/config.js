@@ -1,16 +1,11 @@
 /*
-  Where the API lives.
+  Địa chỉ bảng quản trị, dùng để đọc thông báo và trạng thái bảo trì.
 
-  Local run (exam-server.exe on the same machine): leave this empty. The page calls
-  /api/... on its own origin.
+  Để trống: web chạy hoàn toàn tĩnh, không gọi đi đâu. Đây là mặc định, và là cấu hình
+  đúng cho bản trên GitHub — học sinh không phụ thuộc vào máy của bạn.
 
-  GitHub Pages: put the public address of the home server here, including the scheme and
-  the port if it is not 80/443, and no trailing slash:
-
-      window.HCUNG_API = 'https://study.example.com:8787';
-
-  How to expose a home server so this works is in CACH_CHAY.md, section "Đưa web lên
-  GitHub Pages". When the server is off, the page detects the failed request and shows the
-  maintenance screen with the message the operator set in the admin panel.
+  Muốn bật thông báo/bảo trì cho bản công khai thì phải có địa chỉ công khai của máy bạn,
+  ví dụ một tunnel. Khi đó điền vào dưới đây. Nếu địa chỉ đó chết, web vẫn chạy bình
+  thường — chỉ mất phần thông báo.
 */
-window.HCUNG_API = '';
+window.HCUNG_ADMIN = '';

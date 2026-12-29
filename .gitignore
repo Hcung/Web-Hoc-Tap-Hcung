@@ -68,3 +68,10 @@ Cargo.lock.bak
 /sm*.txt
 /agent_reviews.json
 
+
+# screenshots from local audits
+/docs/shots/
+
+
+/docs-backup/
+
