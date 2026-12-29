@@ -1,30 +1,72 @@
 /*
-  Hcung · Web Học Tập — giao diện
+  Hcung · Web Học Tập
 
-  Một tệp, không thư viện, không bước build. Bố cục theo đúng cấu trúc web Vật lí 12:
-  thanh tab trên cùng, mỗi khu là một khung, dữ liệu nạp sẵn bằng <script>.
+  Một tệp, không thư viện, không bước build. Chạy từ GitHub Pages hoặc từ file:// — dữ liệu
+  nạp bằng thẻ <script> trong data/, không gọi mạng.
 
-  Năm khu:
-    Học         lộ trình + câu hỏi theo môn và bài
-    Đề thi      đề cơ bản / nâng cao, chấm ngay, có lưu kết quả
-    Đấu trường  10 câu tính giờ, xếp hạng trên máy này
-    Tiếng Anh   từ vựng, kiểm tra từ, ngữ pháp
-    Tiến độ     điểm, lộ trình, lịch sử làm bài
+  Luồng ba tầng:
+
+      khối  →  môn  →  bước
+      Ôn HK2 · Tổng hợp 10–12 · Đề tốt nghiệp     Bài giảng · Ôn chương · Đề cơ bản · Đề nâng cao
+
+  Mỗi tầng là một trạng thái trong `Nav`; đổi tầng thì ghi vào hash để tải lại vẫn đúng chỗ.
 */
 'use strict';
 
+/* ─────────────────────────────────────────────── trạng thái */
+
+const Nav = {
+  tab: 'home',    // 'home' | 'board' | 'arena' | 'english' | 'progress'
+  track: '',      // '' | 'hk2' | 'tonghop' | 'tn'
+  subject: '',    // 'hoa' | 'sinh' | ...
+  stage: '',      // '' | 'lesson' | 'chapter' | 'basic' | 'advanced'
+};
+
 const State = {
-  view: 'home',
-  subject: 'toan',
-  topic: '',
   question: null,
   answered: false,
   started: 0,
-  examOpen: null,      // { paper, answers, started }
+  exam: null,       // { paper, answers, started }
+  examRandom: false,
   sprint: null,
-  sprintAnswers: {},
-  sprintStarted: 0,
+  sprintAnswers: {}, sprintStarted: 0,
+  genCount: 20,
+  genShuffle: true,
 };
+
+const TRACKS = {
+  hk2: {
+    name: 'Ôn tập HK2',
+    num: '01',
+    tone: '#4ade80',
+    desc: 'Học kỳ 2 của lớp 12: bài giảng theo chương, ôn tập chương, rồi đề cơ bản và nâng cao.',
+    subjects: ['hoa', 'sinh', 'toan', 'vatly'],
+  },
+  tonghop: {
+    name: 'Tổng hợp lớp 10–12',
+    num: '02',
+    tone: '#60a5fa',
+    desc: 'Kiến thức cả ba năm, gom theo chuyên đề để ôn lại nền trước khi vào đề.',
+    subjects: ['toan', 'vatly', 'hoa', 'sinh', 'anh', 'su', 'dia'],
+  },
+  tn: {
+    name: 'Đề tốt nghiệp',
+    num: '03',
+    tone: '#ffb454',
+    desc: 'Tạo đề ngẫu nhiên từ ngân hàng câu hỏi, đảo vị trí đáp án, chấm và tính điểm đua top.',
+    subjects: ['hoa', 'sinh', 'toan', 'vatly'],
+  },
+};
+
+const SUBJ = {
+  toan: ['Toán', '#60a5fa'], vatly: ['Vật lí', '#a78bfa'], hoa: ['Hoá học', '#f472b6'],
+  sinh: ['Sinh học', '#4ade80'], anh: ['Tiếng Anh', '#fbbf24'], van: ['Ngữ văn', '#fb923c'],
+  su: ['Lịch sử', '#f87171'], dia: ['Địa lí', '#38bdf8'],
+};
+const TERM = { tn: 'Ôn tốt nghiệp', hk2: 'Học kỳ 2', hk1: 'Học kỳ 1', khac: 'Luyện tập' };
+
+function sname(id) { return (SUBJ[id] || [id])[0]; }
+function shue(id) { return (SUBJ[id] || ['', '#94a3b8'])[1]; }
 
 /* ─────────────────────────────────────────────── tiện ích */
 
@@ -52,17 +94,6 @@ function toast(msg, kind) {
   setTimeout(() => t.remove(), 2800);
 }
 
-const SUBJ = {
-  toan: ['Toán', '#60a5fa'], vatly: ['Vật lí', '#a78bfa'], hoa: ['Hoá học', '#f472b6'],
-  sinh: ['Sinh học', '#4ade80'], anh: ['Tiếng Anh', '#fbbf24'], van: ['Ngữ văn', '#fb923c'],
-  su: ['Lịch sử', '#f87171'], dia: ['Địa lí', '#38bdf8'],
-};
-const SUBJECTS = Object.keys(SUBJ);
-const TERM = { tn: 'Ôn tốt nghiệp', hk2: 'Học kỳ 2', hk1: 'Học kỳ 1', khac: 'Luyện tập' };
-
-function sname(id) { return (SUBJ[id] || [id])[0]; }
-function shue(id) { return (SUBJ[id] || ['', '#94a3b8'])[1]; }
-
 function typeset(node) {
   if (!node || !window.renderMathInElement) return;
   try {
@@ -84,125 +115,285 @@ function fmtTime(s) {
 
 /* ─────────────────────────────────────────────── điều hướng */
 
-const VIEWS = {};
+function go(track, subject, stage) {
+  Nav.tab = 'home';
+  Nav.track = track || '';
+  Nav.subject = subject || '';
+  Nav.stage = stage || '';
+  State.exam = null;
+  paint();
+}
 
-function route(view, push = true) {
-  State.view = VIEWS[view] ? view : 'home';
-  $$('.tab').forEach((t) => {
-    const on = t.dataset.go === State.view;
-    t.classList.toggle('active', on);
-    t.setAttribute('aria-selected', on ? 'true' : 'false');
-  });
+/** Chuyển tab phụ: vinh danh, đấu trường, tiếng Anh, tiến độ. */
+function goTab(tab) {
+  Nav.tab = tab;
+  Nav.track = '';
+  Nav.subject = '';
+  Nav.stage = '';
+  State.exam = null;
+  State.sprint = null;
+  State.question = null;
+  paint();
+}
+
+function hashOf() {
+  if (Nav.tab !== 'home') return '#' + Nav.tab;
+  const p = ['#' + (Nav.track || 'home')];
+  if (Nav.subject) p.push(Nav.subject);
+  if (Nav.stage) p.push(Nav.stage);
+  return p.join('/');
+}
+
+const TABS = ['board', 'arena', 'english', 'progress'];
+
+function fromHash() {
+  const raw = (location.hash || '#home').replace(/^#/, '');
+  const [first, subject, stage] = raw.split('/');
+
+  if (TABS.includes(first)) {
+    Nav.tab = first;
+    Nav.track = '';
+    Nav.subject = '';
+    Nav.stage = '';
+    return;
+  }
+
+  Nav.tab = 'home';
+  Nav.track = TRACKS[first] ? first : '';
+  Nav.subject = Nav.track && SUBJ[subject] ? subject : '';
+  Nav.stage = Nav.subject ? (stage || '') : '';
+}
+
+/**
+ * Vẽ trang. Bốn tab phụ (vinh danh, đấu trường, tiếng Anh, tiến độ) đi thẳng, không qua
+ * lộ trình; tab Học mới đi theo ba tầng khối → môn → bước.
+ */
+function paint(push = true) {
   const v = $('#view');
   v.innerHTML = '';
-  VIEWS[State.view](v);
+
+  const tab = Nav.tab || 'home';
+  $$('.tab').forEach((t) => t.classList.toggle('active', t.dataset.go === tab));
+
+  if (tab === 'board') renderBoard(v);
+  else if (tab === 'arena') renderArena(v);
+  else if (tab === 'english') renderEnglish(v);
+  else if (tab === 'progress') renderProgress(v);
+  else render(v);
+
   if (push) {
-    const want = '#' + State.view;
+    const want = hashOf();
     if (location.hash !== want) history.replaceState(null, '', want);
   }
   window.scrollTo({ top: 0, behavior: 'auto' });
+  paintPoints();
 }
 
-/* ─────────────────────────────────────────────── Học */
+function crumb(root, parts) {
+  const box = el('div', 'crumbs');
+  parts.forEach((p, i) => {
+    if (i > 0) box.appendChild(el('span', 'sep', '/'));
+    if (p.go) {
+      const b = document.createElement('button');
+      b.textContent = p.text;
+      b.addEventListener('click', p.go);
+      box.appendChild(b);
+    } else {
+      box.appendChild(el('span', 'here', esc(p.text)));
+    }
+  });
+  root.appendChild(box);
+}
 
-VIEWS.home = function (root) {
-  const st = Progress.state(State.subject);
+/* ─────────────────────────────────────────────── tầng 1: ba khối */
 
-  /* lộ trình: ba bước, bước đang làm được đánh dấu rõ */
-  const now = st.advancedOpen ? 3 : (st.best > 0 ? 2 : (st.lessons > 0 ? 2 : 1));
-  const path = el('section', 'path');
-  path.innerHTML = `
-    <div class="path-head">
-      <span class="path-title">Lộ trình · ${esc(sname(State.subject))}</span>
-      <span class="path-points">${st.points.toFixed(2)} điểm</span>
-    </div>
-    <ol class="steps">
-      <li class="step ${st.lessons ? 'done' : ''} ${now === 1 ? 'now' : ''}">
-        <b>1. Học bài${now === 1 ? ' · bắt đầu ở đây' : ''}</b>
-        <span>Chọn một bài bên dưới rồi làm câu hỏi. Xong ${st.lessons} bài · mỗi bài +0,2</span>
-      </li>
-      <li class="step ${st.best ? 'done' : ''} ${now === 2 ? 'now' : ''} ${now === 1 ? 'locked' : ''}">
-        <b>2. Đề cơ bản${now === 2 ? ' · bắt đầu ở đây' : ''}</b>
-        <span>Đạt <b>8,5/10 ở MỘT đề cơ bản bất kỳ</b> là mở bước 3.
-          Cao nhất hiện tại: ${st.best.toFixed(2)}/10</span>
-      </li>
-      <li class="step ${st.advancedOpen ? 'now' : 'locked'}">
-        <b>3. Đề nâng cao</b>
-        <span>${st.advancedOpen
-          ? 'đã mở · chọn mức "Nâng cao" trong tab Đề thi'
-          : 'còn thiếu ' + st.need.toFixed(2) + ' điểm ở một đề cơ bản'}</span>
-      </li>
-    </ol>
-    <div class="bar"><i style="width:${Math.min(100, (st.best / 8.5) * 100)}%"></i></div>
-    <p class="tiny path-note">Mỗi bài học và mỗi đề xong được +0,2 điểm.
-      Đăng nhập mỗi ngày được thêm tối đa 0,5 điểm ngẫu nhiên.</p>`;
-  root.appendChild(path);
+function render(root) {
+  if (!Nav.track) return renderTracks(root);
+  if (!Nav.subject) return renderSubjects(root);
+  return renderSubject(root);
+}
 
-  /* chọn môn */
-  const pick = el('section', 'card');
-  pick.innerHTML = '<div class="card-h"><h3>Chọn môn</h3></div>';
+function renderTracks(root) {
+  const p = Progress.state('');
+  const head = el('div', 'sect-title');
+  head.innerHTML = `<h2>Chọn phần để học</h2>
+    <span class="sub">${p.points.toFixed(2)} điểm · lộ trình mở dần theo điểm thi</span>`;
+  root.appendChild(head);
+
+  const box = el('div', 'tracks');
+  Object.entries(TRACKS).forEach(([id, t]) => {
+    const b = el('button', 'track');
+    b.style.setProperty('--tone', t.tone);
+
+    /* con số thật, không phải lời quảng cáo */
+    let meta = '';
+    if (id === 'tn') {
+      const idx = Data.index();
+      meta = `<span>${idx.length} đề</span><span>tạo đề ngẫu nhiên</span>`;
+    } else {
+      const lessons = Object.keys(p.lessons || {}).length;
+      meta = `<span>${t.subjects.length} môn</span><span>${lessons} bài đã học</span>`;
+    }
+
+    b.innerHTML = `
+      <span class="track-num">${t.num}</span>
+      <b>${esc(t.name)}</b>
+      <p>${esc(t.desc)}</p>
+      <div class="track-meta">${meta}</div>`;
+    b.addEventListener('click', () => go(id, '', ''));
+    box.appendChild(b);
+  });
+  root.appendChild(box);
+}
+
+/* ─────────────────────────────────────────────── tầng 2: môn */
+
+function renderSubjects(root) {
+  const t = TRACKS[Nav.track];
+  crumb(root, [
+    { text: 'Trang chủ', go: () => go('', '', '') },
+    { text: t.name },
+  ]);
+
+  root.appendChild(el('div', 'sect-title',
+    `<h2>${esc(t.name)}</h2><span class="sub">chọn môn để vào bài</span>`));
+
   const grid = el('div', 'subj-grid');
-  SUBJECTS.forEach((id) => {
+  t.subjects.forEach((id) => {
     const s = Progress.state(id);
-    const b = el('button', 'subj' + (id === State.subject ? ' on' : ''));
+    const lessons = Data.topicsOf(id).length;
+    const b = el('button', 'subj');
     b.innerHTML = `
       <div class="subj-top">
         <span class="subj-dot" style="background:${shue(id)}22;color:${shue(id)}">${esc(sname(id)[0])}</span>
         <span class="subj-name">${esc(sname(id))}</span>
       </div>
+      <div class="subj-meta">${lessons} bài · ${s.best.toFixed(2)}/10 cao nhất</div>
       <div class="bar"><i style="width:${Math.min(100, (s.best / 8.5) * 100)}%"></i></div>`;
-    b.addEventListener('click', () => {
-      State.subject = id;
-      State.topic = '';
-      route('home');
-    });
+    b.addEventListener('click', () => go(Nav.track, id, Nav.track === 'tn' ? 'basic' : 'lesson'));
     grid.appendChild(b);
   });
-  pick.appendChild(grid);
-  root.appendChild(pick);
+  root.appendChild(grid);
+}
 
-  /* chọn bài */
-  const topics = Data.topicsOf(State.subject);
-  const tcard = el('section', 'card');
-  tcard.innerHTML = '<div class="card-h"><h3>Ôn theo bài</h3>' +
-    '<span class="spacer"></span><span class="tiny">chọn bài để lọc câu</span></div>';
-  const chips = el('div', 'chips');
-  const all = el('button', 'chip-btn' + (State.topic ? '' : ' on'), 'Tất cả');
-  all.addEventListener('click', () => { State.topic = ''; route('home'); });
-  chips.appendChild(all);
-  topics.slice(0, 24).forEach((t) => {
-    const b = el('button', 'chip-btn' + (State.topic === t.topic ? ' on' : ''));
-    b.textContent = t.topic.length > 30 ? t.topic.slice(0, 28) + '…' : t.topic;
-    b.title = t.topic + ' · ' + t.n + ' câu';
-    b.addEventListener('click', () => { State.topic = t.topic; route('home'); });
-    chips.appendChild(b);
+/* ─────────────────────────────────────────────── tầng 3: bốn bước */
+
+function stagesFor(track) {
+  if (track === 'tn') {
+    return [
+      { id: 'basic', name: 'Đề tổng hợp', note: 'tạo ngẫu nhiên từ ngân hàng' },
+      { id: 'advanced', name: 'Đề nâng cao', note: 'cần 8,5/10 để mở' },
+    ];
+  }
+  return [
+    { id: 'lesson', name: 'Bài giảng', note: 'học từng câu theo bài' },
+    { id: 'chapter', name: 'Ôn tập chương', note: 'gom câu của một chương' },
+    { id: 'basic', name: 'Đề cơ bản', note: 'đề có sẵn, không tính giờ' },
+    { id: 'advanced', name: 'Đề nâng cao', note: 'cần 8,5/10 để mở' },
+  ];
+}
+
+function renderSubject(root) {
+  const t = TRACKS[Nav.track];
+  const subj = Nav.subject;
+  const st = Progress.state(subj);
+
+  crumb(root, [
+    { text: 'Trang chủ', go: () => go('', '', '') },
+    { text: t.name, go: () => go(Nav.track, '', '') },
+    { text: sname(subj) },
+  ]);
+
+  const head = el('div', 'sect-title');
+  head.innerHTML = `<h2>${esc(sname(subj))} · ${esc(t.name)}</h2>
+    <span class="sub">${st.points.toFixed(2)} điểm · ${st.lessons} bài · cao nhất ${st.best.toFixed(2)}/10</span>`;
+  root.appendChild(head);
+
+  /* bốn bước */
+  const stages = stagesFor(Nav.track);
+  const bar = el('div', 'stages');
+  stages.forEach((s) => {
+    const locked = s.id === 'advanced' && !st.advancedOpen;
+    const b = el('button', 'stage' + (Nav.stage === s.id ? ' on' : '') + (locked ? ' locked' : ''));
+    b.innerHTML = `<b>${esc(s.name)}</b><span>${locked
+      ? 'còn thiếu ' + st.need.toFixed(2) + ' điểm'
+      : esc(s.note)}</span>`;
+    b.addEventListener('click', () => {
+      if (locked) {
+        toast('Chưa mở. Đạt 8,5/10 ở một đề cơ bản trước.', 'bad');
+        return;
+      }
+      go(Nav.track, subj, s.id);
+    });
+    bar.appendChild(b);
   });
-  if (!topics.length) chips.innerHTML = '<p class="tiny">Môn này chưa chia bài.</p>';
-  tcard.appendChild(chips);
-  root.appendChild(tcard);
+  root.appendChild(bar);
 
-  /* câu hỏi */
-  const q = el('section', 'card');
-  q.id = 'q-card';
-  root.appendChild(q);
-  nextQuestion();
-};
+  /* nội dung của bước đang chọn */
+  const box = el('div');
+  root.appendChild(box);
 
-function nextQuestion() {
-  const card = $('#q-card');
-  if (!card) return;
-  let pool = Data.bank().filter((x) => x.subject === State.subject);
-  if (State.topic) pool = pool.filter((x) => x.topic === State.topic);
-  if (!pool.length) {
-    card.innerHTML = '<div class="empty"><h3>Chưa có câu cho môn này</h3>' +
-      '<p>Ngân hàng luyện tập không có câu nào ở mục đang chọn.</p></div>';
+  if (!Nav.stage) return renderStagePicker(box);
+  if (Nav.stage === 'lesson' || Nav.stage === 'chapter') return renderLessonStage(box, subj, Nav.stage);
+  return renderExamStage(box, subj, Nav.stage);
+}
+
+function renderStagePicker(box) {
+  box.appendChild(el('div', 'empty',
+    '<h3>Chọn một bước ở trên</h3><p>Bài giảng → ôn chương → đề cơ bản → đề nâng cao.</p>'));
+}
+
+/* ─────────────────────────────────────────────── bài giảng / ôn chương */
+
+function renderLessonStage(box, subj, stage) {
+  const topics = Data.topicsOf(subj);
+
+  if (!topics.length) {
+    box.appendChild(el('div', 'empty',
+      `<h3>Môn ${esc(sname(subj))} chưa chia bài</h3>
+       <p>Ngân hàng câu hỏi không có chương nào cho môn này. Chuyển sang Đề tốt nghiệp để làm đề.</p>`));
     return;
   }
+
+  const card = el('section', 'card');
+  card.innerHTML = `<div class="card-h"><h3>${stage === 'lesson' ? 'Bài' : 'Chương'} · ${topics.length}</h3>
+    <span class="spacer"></span><span class="tiny">bấm một dòng để làm câu hỏi của bài đó</span></div>`;
+
+  const list = el('div', 'topic-list');
+  topics.forEach((t, i) => {
+    const done = Progress.lessonDone(subj, t.topic);
+    const row = el('button', 'topic-row');
+    row.innerHTML = `
+      <span class="n">${i + 1}</span>
+      <span class="txt"><b>${esc(t.topic)}</b><span>${t.n} câu${done ? ' · đã học' : ''}</span></span>
+      <span class="arrow">${done ? '✓' : '›'}</span>`;
+    row.addEventListener('click', () => openLesson(subj, t.topic));
+    list.appendChild(row);
+  });
+  card.appendChild(list);
+  box.appendChild(card);
+
+  const q = el('section', 'card');
+  q.id = 'q-card';
+  q.style.marginTop = '14px';
+  box.appendChild(q);
+
+  if (State.question && State.question.subject === subj) renderQuestion(q, State.question);
+  else q.innerHTML = '<p class="tiny">Chọn một bài ở trên để bắt đầu.</p>';
+}
+
+function openLesson(subj, topic) {
+  const pool = Data.bank().filter((x) => x.subject === subj && x.topic === topic);
+  if (!pool.length) { toast('Bài này chưa có câu', 'bad'); return; }
+
   const q = pool[Math.floor(Math.random() * pool.length)];
   State.question = q;
   State.answered = false;
   State.started = Date.now();
-  renderQuestion(card, q);
+
+  const box = $('#q-card');
+  if (box) renderQuestion(box, q);
+  window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
 function renderQuestion(card, q) {
@@ -211,7 +402,7 @@ function renderQuestion(card, q) {
     <div class="q-top">
       <span class="badge acc">${esc(sname(q.subject))}</span>
       <span class="badge">${esc(label)}</span>
-      ${q.topic ? `<span class="badge">${esc(String(q.topic).slice(0, 30))}</span>` : ''}
+      ${q.topic ? `<span class="badge">${esc(String(q.topic).slice(0, 28))}</span>` : ''}
       <span class="q-timer" id="q-timer">0s</span>
     </div>`;
 
@@ -227,7 +418,7 @@ function renderQuestion(card, q) {
       const t = el('span', 'opt-txt');
       t.textContent = q.options[k];
       b.appendChild(t);
-      b.addEventListener('click', () => answer(k, opts));
+      b.addEventListener('click', () => answer(k));
       opts.appendChild(b);
     });
     card.appendChild(opts);
@@ -258,13 +449,13 @@ function renderQuestion(card, q) {
     });
     card.appendChild(list);
     const act = el('div', 'q-actions');
-    const go = el('button', 'btn primary', 'Trả lời');
-    go.addEventListener('click', () => {
+    const goBtn = el('button', 'btn primary', 'Trả lời');
+    goBtn.addEventListener('click', () => {
       const order = (q.statements || []).map((s) => marks[s.key] || '?');
       if (order.some((x) => x === '?')) { toast('Chọn đủ 4 mệnh đề', 'bad'); return; }
       answer(order.join(''));
     });
-    act.appendChild(go);
+    act.appendChild(goBtn);
     card.appendChild(act);
   } else {
     const inp = el('input', 'short-in');
@@ -273,13 +464,13 @@ function renderQuestion(card, q) {
     inp.inputMode = 'text';
     card.appendChild(inp);
     const act = el('div', 'q-actions');
-    const go = el('button', 'btn primary', 'Trả lời');
-    go.addEventListener('click', () => {
+    const goBtn = el('button', 'btn primary', 'Trả lời');
+    goBtn.addEventListener('click', () => {
       if (!inp.value.trim()) { toast('Chưa nhập đáp án', 'bad'); return; }
       answer(inp.value.trim());
     });
-    inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') go.click(); });
-    act.appendChild(go);
+    inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') goBtn.click(); });
+    act.appendChild(goBtn);
     card.appendChild(act);
   }
 
@@ -313,8 +504,6 @@ function answer(given) {
 
   const fb = el('div', 'feedback ' + (ok ? 'ok' : 'bad'));
   fb.innerHTML = `<h4>${ok ? '✓ Chính xác' : '✕ Chưa đúng — đáp án ' + esc(q.answer)}</h4>`;
-
-  /* công thức trước, lời giải sau: đúng thứ tự đã chốt */
   if (q.formula) {
     const f = el('div', 'formula');
     f.textContent = q.formula;
@@ -328,161 +517,259 @@ function answer(given) {
   card.appendChild(fb);
   typeset(fb);
 
-  const act = el('div', 'q-actions');
-  const next = el('button', 'btn primary', 'Câu tiếp →');
-  next.addEventListener('click', nextQuestion);
-  act.appendChild(next);
+  const got = Progress.finishLesson(q.subject, q.topic);
+  if (got > 0) toast('+' + got.toFixed(2) + ' điểm · xong bài', 'ok');
 
-  /* đánh dấu bài đã học khi làm xong câu đầu tiên của bài đó */
-  if (State.topic) {
-    const got = Progress.finishLesson(State.subject, State.topic);
-    if (got > 0) toast('+' + got.toFixed(2) + ' điểm · xong bài', 'ok');
-  }
+  const act = el('div', 'q-actions');
+  const next = el('button', 'btn primary', 'Câu khác cùng bài');
+  next.addEventListener('click', () => openLesson(q.subject, q.topic));
+  const other = el('button', 'btn ghost', 'Bài khác');
+  other.addEventListener('click', () => {
+    State.question = null;
+    paint(false);
+  });
+  act.appendChild(next);
+  act.appendChild(other);
   card.appendChild(act);
 
   paintPoints();
 }
 
-/* ─────────────────────────────────────────────── Đề thi */
+/* ─────────────────────────────────────────────── đề thi */
 
-const examState = { subject: '', term: '', tier: '', query: '' };
+function renderExamStage(box, subj, stage) {
+  if (State.exam) return renderExamPaper(box, subj);
 
-VIEWS.papers = function (root) {
-  if (State.examOpen) { renderExam(root); return; }
+  if (Nav.track === 'tn') return renderExamGenerator(box, subj, stage);
 
-  root.appendChild(el('div', 'sect-title',
-    '<h2>Luyện đề</h2><span class="sub">đề cơ bản mở sẵn · nâng cao mở khi đạt 8,5/10</span>'));
-
+  /* HK2 và tổng hợp: chọn đề có sẵn */
   const bar = el('div', 'filters');
-
-  const subj = el('select', 'sel');
-  subj.innerHTML = '<option value="">Tất cả môn</option>' +
-    ['hoa', 'sinh', 'toan', 'vatly'].map((s) =>
-      `<option value="${s}"${examState.subject === s ? ' selected' : ''}>${sname(s)}</option>`).join('');
-  subj.addEventListener('change', (e) => { examState.subject = e.target.value; route('papers'); });
-  bar.appendChild(subj);
-
   const term = el('select', 'sel');
   term.innerHTML = '<option value="">Mọi học kỳ</option>' +
-    Object.entries(TERM).map(([k, v]) =>
-      `<option value="${k}"${examState.term === k ? ' selected' : ''}>${v}</option>`).join('');
-  term.addEventListener('change', (e) => { examState.term = e.target.value; route('papers'); });
+    Object.entries(TERM).map(([k, v]) => `<option value="${k}">${v}</option>`).join('');
   bar.appendChild(term);
+  box.appendChild(bar);
 
-  const tier = el('select', 'sel');
-  tier.innerHTML = '<option value="">Mọi mức</option>' +
-    `<option value="basic"${examState.tier === 'basic' ? ' selected' : ''}>Cơ bản</option>` +
-    `<option value="advanced"${examState.tier === 'advanced' ? ' selected' : ''}>Nâng cao</option>`;
-  tier.addEventListener('change', (e) => { examState.tier = e.target.value; route('papers'); });
-  bar.appendChild(tier);
+  const listBox = el('div');
+  listBox.innerHTML = '<div class="skel" style="height:120px"></div>';
+  box.appendChild(listBox);
 
-  const search = el('input', 'sel grow');
-  search.type = 'search';
-  search.placeholder = 'Tìm theo tên đề…';
-  search.value = examState.query;
-  let deb = null;
-  search.addEventListener('input', (e) => {
-    clearTimeout(deb);
-    deb = setTimeout(() => { examState.query = e.target.value; route('papers'); }, 300);
-  });
-  bar.appendChild(search);
-  root.appendChild(bar);
+  const termOf = () => term.value;
+  term.addEventListener('change', () => loadPapers(listBox, subj, stage, termOf()));
 
-  const box = el('div');
-  root.appendChild(box);
-  loadExamList(box);
-};
+  loadPapers(listBox, subj, stage, '');
+}
 
-async function loadExamList(box) {
+async function loadPapers(box, subj, stage, term) {
   box.innerHTML = '<div class="skel" style="height:120px"></div>';
-
-  const subjects = examState.subject ? [examState.subject] : ['hoa', 'sinh', 'toan', 'vatly'];
-  let papers = [];
+  let papers;
   try {
-    for (const s of subjects) {
-      const part = await Data.loadPapers(s);
-      papers = papers.concat(part);
-    }
+    papers = await Data.loadPapers(subj);
   } catch (e) {
     box.innerHTML = `<div class="empty"><h3>Không tải được đề</h3><p>${esc(e.message)}</p></div>`;
     return;
   }
 
-  let rows = papers;
-  if (examState.term) rows = rows.filter((p) => p.term === examState.term);
-  if (examState.tier) rows = rows.filter((p) => p.tier === examState.tier);
-  if (examState.query) {
-    const n = examState.query.toLowerCase();
-    rows = rows.filter((p) => p.title.toLowerCase().includes(n) || p.topic.toLowerCase().includes(n));
-  }
+  let rows = papers.filter((p) => p.tier === stage);
+  if (term) rows = rows.filter((p) => p.term === term);
 
-  /* cổng mở khoá: chỉ chặn khi người học chủ động chọn mức nâng cao */
-  const gateSubject = examState.subject;
-  if (examState.tier === 'advanced' && gateSubject) {
-    const st = Progress.state(gateSubject);
-    if (!st.advancedOpen) {
-      box.innerHTML = `<div class="empty">
-        <h3>Chưa mở đề nâng cao</h3>
-        <p>Đạt 8,5/10 ở một đề cơ bản môn ${esc(sname(gateSubject))} để mở.
-          Hiện tại ${st.best.toFixed(2)}/10, còn thiếu ${st.need.toFixed(2)}.</p>
-      </div>`;
-      return;
-    }
-  }
-
-  box.innerHTML = '';
-  box.appendChild(el('p', 'tiny', rows.length + ' đề'));
-  if (!rows.length) {
-    box.appendChild(el('div', 'empty', '<h3>Không có đề phù hợp</h3><p>Thử bỏ bộ lọc.</p>'));
+  const st = Progress.state(subj);
+  if (stage === 'advanced' && !st.advancedOpen) {
+    box.innerHTML = `<div class="empty">
+      <h3>Chưa mở đề nâng cao</h3>
+      <p>Đạt 8,5/10 ở một đề cơ bản môn ${esc(sname(subj))} để mở.
+        Hiện tại ${st.best.toFixed(2)}/10, còn thiếu ${st.need.toFixed(2)}.</p></div>`;
     return;
   }
 
+  box.innerHTML = '';
+  if (!rows.length) {
+    box.appendChild(el('div', 'empty',
+      `<h3>Không có ${stage === 'advanced' ? 'đề nâng cao' : 'đề cơ bản'} phù hợp</h3>
+       <p>Thử bỏ bộ lọc học kỳ, hoặc chuyển sang phần Đề tốt nghiệp để tạo đề ngẫu nhiên.</p>`));
+    return;
+  }
+
+  box.appendChild(el('p', 'tiny', rows.length + ' đề'));
   const grid = el('div', 'paper-grid');
   rows.slice(0, 60).forEach((p) => {
     const done = Progress.load().papers[p.id];
-    const card = el('button', 'paper');
-    card.innerHTML = `
+    const c = el('button', 'paper');
+    c.innerHTML = `
       <div class="paper-top">
         <span class="subj-dot sm" style="background:${shue(p.subject)}22;color:${shue(p.subject)}">
           ${esc(sname(p.subject)[0])}</span>
         <span class="badge">${esc(TERM[p.term] || p.term)}</span>
-        <span class="badge ${p.tier === 'advanced' ? 'acc' : ''}">${p.tier === 'advanced' ? 'Nâng cao' : 'Cơ bản'}</span>
+        <span class="badge ${p.tier === 'advanced' ? 'acc' : ''}">
+          ${p.tier === 'advanced' ? 'Nâng cao' : 'Cơ bản'}</span>
       </div>
       <h4>${esc(p.title)}</h4>
-      <p class="tiny">${esc(p.topic || '')}${p.author && p.author !== p.topic ? ' · ' + esc(p.author) : ''}</p>
+      <p class="tiny">${esc(p.author || p.topic || '')}</p>
       <div class="paper-foot">
-        <span>${p.count} câu</span>
+        <span>${p.questions.length} câu</span>
         <span>${done ? 'đã làm · ' + done.score.toFixed(2) + '/10' : 'chưa làm'}</span>
       </div>`;
-    card.addEventListener('click', () => openExam(p));
-    grid.appendChild(card);
+    c.addEventListener('click', () => startExam(p));
+    grid.appendChild(c);
   });
   box.appendChild(grid);
 }
 
-async function openExam(meta) {
-  const view = $('#view');
-  view.innerHTML = '<div class="skel" style="height:200px"></div>';
-  const part = await Data.loadPapers(meta.subject);
-  const paper = part.find((p) => p.id === meta.id);
-  if (!paper) { toast('Không mở được đề', 'bad'); route('papers'); return; }
+/* ── tạo đề ngẫu nhiên cho phần Đề tốt nghiệp ────────────────── */
 
-  State.examOpen = { paper, answers: {}, started: Date.now() };
-  Proctor.reset();
-  route('papers');
+function renderExamGenerator(box, subj, stage) {
+  const st = Progress.state(subj);
+
+  if (stage === 'advanced' && !st.advancedOpen) {
+    box.appendChild(el('div', 'empty',
+      `<h3>Chưa mở đề nâng cao</h3>
+       <p>Đạt 8,5/10 ở một đề cơ bản môn ${esc(sname(subj))} để mở.
+         Hiện tại ${st.best.toFixed(2)}/10, còn thiếu ${st.need.toFixed(2)}.</p>`));
+    return;
+  }
+
+  const bar = el('div', 'gen-bar');
+  bar.innerHTML = `
+    <span class="tiny" style="flex:1 1 100%">
+      Đề sinh tự động: lấy câu từ ngân hàng, đảo vị trí đáp án mỗi lần tạo, nên hai lần
+      làm cùng một đề sẽ khác thứ tự lựa chọn.
+    </span>`;
+
+  const count = el('select', 'sel');
+  count.innerHTML = [10, 20, 30, 40].map((n) =>
+    `<option value="${n}"${State.genCount === n ? ' selected' : ''}>${n} câu</option>`).join('');
+  count.addEventListener('change', (e) => { State.genCount = Number(e.target.value); });
+  bar.appendChild(count);
+
+  const shuffle = el('select', 'sel');
+  shuffle.innerHTML = '<option value="1">Đảo đáp án</option><option value="0">Giữ nguyên</option>';
+  shuffle.addEventListener('change', (e) => { State.genShuffle = e.target.value === '1'; });
+  bar.appendChild(shuffle);
+
+  const goBtn = el('button', 'btn primary', 'Tạo đề');
+  goBtn.addEventListener('click', () => generateExam(subj, stage));
+  bar.appendChild(goBtn);
+  box.appendChild(bar);
+
+  const info = el('section', 'card');
+  const pool = Data.bank().filter((q) => q.subject === subj);
+  info.innerHTML = `<div class="card-h"><h3>Sẵn có</h3></div>
+    <p class="tiny">${pool.length} câu môn ${esc(sname(subj))} trong ngân hàng.
+      ${stage === 'advanced' ? 'Đề nâng cao ưu tiên câu đúng/sai và trả lời ngắn.'
+        : 'Đề tổng hợp lấy đều các dạng.'}</p>`;
+  box.appendChild(info);
+
+  /* đề có sẵn cùng môn, để người học chuyển sang khi cần */
+  const alt = el('section', 'card');
+  alt.style.marginTop = '12px';
+  alt.innerHTML = `<div class="card-h"><h3>Hoặc dùng đề có sẵn</h3></div>
+    <p class="tiny">${esc(sname(subj))} có đề thật đã phân loại trong mục Ôn tập HK2 và Tổng hợp.</p>`;
+  const btn = el('button', 'btn', 'Xem đề có sẵn');
+  btn.addEventListener('click', () => go(Nav.track === 'hk2' ? 'hk2' : 'tonghop', subj, 'basic'));
+  alt.appendChild(btn);
+  box.appendChild(alt);
 }
 
-function renderExam(root) {
-  const { paper } = State.examOpen;
+/**
+ * Sinh đề ngẫu nhiên.
+ *
+ * Hai việc phải làm đúng:
+ *   1. đảo vị trí đáp án — nếu không, học sinh nhớ "câu này B" chứ không nhớ kiến thức
+ *   2. không lặp câu trong cùng một đề — một đề có hai câu giống nhau là lỗi rõ ràng
+ */
+function generateExam(subj, tier) {
+  let pool = Data.bank().filter((q) => q.subject === subj);
+
+  if (tier === 'advanced') {
+    /* đề nâng cao: ưu tiên dạng khó, nhưng vẫn cần đủ mcq để không vỡ bố cục */
+    const hard = pool.filter((q) => q.type !== 'mcq');
+    const easy = pool.filter((q) => q.type === 'mcq');
+    const want = State.genCount;
+    const nHard = Math.min(hard.length, Math.round(want * 0.5));
+    pool = pick(hard, nHard).concat(pick(easy, want - nHard));
+  }
+
+  if (pool.length < State.genCount) {
+    toast(`Môn này chỉ có ${pool.length} câu, không đủ ${State.genCount}. Giảm số câu.`, 'bad');
+    return;
+  }
+
+  const chosen = pick(pool, State.genCount);
+  const questions = chosen.map((q) => prepareForExam(q, State.genShuffle));
+
+  startExam({
+    id: 'gen-' + subj + '-' + Date.now(),
+    title: `Đề tạo tự động · ${sname(subj)} · ${questions.length} câu`,
+    subject: subj,
+    term: 'tn',
+    tier,
+    author: 'Tạo tự động',
+    questions,
+    generated: true,
+  });
+}
+
+/** Chọn ngẫu nhiên n phần tử, không lặp. */
+function pick(arr, n) {
+  const copy = arr.slice();
+  const out = [];
+  while (out.length < n && copy.length) {
+    out.push(copy.splice(Math.floor(Math.random() * copy.length), 1)[0]);
+  }
+  return out;
+}
+
+/**
+ * Chuẩn bị một câu để đưa vào đề.
+ *
+ * Với trắc nghiệm: đảo thứ tự các lựa chọn và cập nhật đáp án theo vị trí mới. Đây là chỗ
+ * dễ sai nhất — nếu chỉ đổi thứ tự mà không đổi `answer` thì đề chấm sai toàn bộ.
+ */
+function prepareForExam(q, shuffle) {
+  const copy = JSON.parse(JSON.stringify(q));
+
+  if (copy.type === 'mcq' && shuffle && copy.options) {
+    const keys = Object.keys(copy.options).sort();
+    const vals = keys.map((k) => copy.options[k]);
+    const oldAnswerText = copy.options[copy.answer];
+
+    /* Fisher-Yates trên mảng giá trị */
+    for (let i = vals.length - 1; i > 0; i -= 1) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [vals[i], vals[j]] = [vals[j], vals[i]];
+    }
+
+    const options = {};
+    keys.forEach((k, i) => { options[k] = vals[i]; });
+    copy.options = options;
+
+    /* đáp án mới là khoá có giá trị trùng với đáp án cũ */
+    const newKey = keys.find((k) => options[k] === oldAnswerText);
+    if (newKey) copy.answer = newKey;
+  }
+
+  return copy;
+}
+
+/* ── làm bài ─────────────────────────────────────────────────── */
+
+function startExam(paper) {
+  State.exam = { paper, answers: {}, started: Date.now() };
+  Proctor.reset();
+  paint(false);
+}
+
+function renderExamPaper(box, subj) {
+  const { paper } = State.exam;
   const qs = paper.questions || [];
 
   const head = el('section', 'card paper-head');
   head.innerHTML = `
     <div class="card-h"><h3>${esc(paper.title)}</h3><span class="spacer"></span>
       <span class="q-timer" id="exam-timer">0:00</span></div>
-    <p class="tiny">${esc(sname(paper.subject))} · ${esc(TERM[paper.term] || paper.term)} ·
-      ${qs.length} câu · ${paper.tier === 'advanced' ? 'nâng cao' : 'cơ bản'}</p>`;
-  root.appendChild(head);
+    <p class="tiny">${esc(sname(paper.subject))} · ${qs.length} câu
+      ${paper.generated ? ' · tạo tự động' : ' · ' + esc(TERM[paper.term] || paper.term)}</p>`;
+  box.appendChild(head);
 
   const body = el('div', 'paper-body');
   qs.forEach((q, i) => {
@@ -502,7 +789,7 @@ function renderExam(root) {
         t.textContent = q.options[k];
         b.appendChild(t);
         b.addEventListener('click', () => {
-          State.examOpen.answers[q.id] = k;
+          State.exam.answers[q.id] = k;
           $$('.opt', opts).forEach((n) => n.classList.remove('picked'));
           b.classList.add('picked');
         });
@@ -528,7 +815,7 @@ function renderExam(root) {
             marks[s.key] = v === 'D' ? 'Đ' : 'S';
             $$('.tf-b', tg).forEach((n) => n.classList.remove('on'));
             b.classList.add('on');
-            State.examOpen.answers[q.id] = (q.statements || [])
+            State.exam.answers[q.id] = (q.statements || [])
               .map((x) => marks[x.key] || '?').join('');
           });
           tg.appendChild(b);
@@ -541,34 +828,34 @@ function renderExam(root) {
       const inp = el('input', 'short-in');
       inp.placeholder = 'Nhập đáp án…';
       inp.type = 'text';
-      inp.addEventListener('input', () => { State.examOpen.answers[q.id] = inp.value.trim(); });
+      inp.addEventListener('input', () => { State.exam.answers[q.id] = inp.value.trim(); });
       item.appendChild(inp);
     }
     body.appendChild(item);
     typeset(item);
   });
-  root.appendChild(body);
+  box.appendChild(body);
 
   const foot = el('div', 'paper-submit');
-  foot.innerHTML = '<span class="tiny">Làm xong thì nộp. Điểm dưới 8,5 nghĩa là chưa mở được đề nâng cao.</span>';
+  foot.innerHTML = '<span class="tiny">Nộp xong mới biết điểm. Điểm lưu trên máy này.</span>';
   const back = el('button', 'btn ghost', 'Quay lại');
-  back.addEventListener('click', () => { State.examOpen = null; route('papers'); });
-  const go = el('button', 'btn primary', 'Nộp bài');
-  go.addEventListener('click', () => submitExam(go));
+  back.addEventListener('click', () => { State.exam = null; paint(false); });
+  const goBtn = el('button', 'btn primary', 'Nộp bài');
+  goBtn.addEventListener('click', () => submitExam(goBtn));
   foot.appendChild(back);
-  foot.appendChild(go);
-  root.appendChild(foot);
+  foot.appendChild(goBtn);
+  box.appendChild(foot);
 
   clearInterval(window.__et);
   window.__et = setInterval(() => {
     const t = $('#exam-timer');
     if (!t) { clearInterval(window.__et); return; }
-    t.textContent = fmtTime(Math.round((Date.now() - State.examOpen.started) / 1000));
+    t.textContent = fmtTime(Math.round((Date.now() - State.exam.started) / 1000));
   }, 1000);
 }
 
 function submitExam(btn) {
-  const { paper, answers } = State.examOpen;
+  const { paper, answers } = State.exam;
   const qs = paper.questions || [];
 
   const unanswered = qs.filter((q) => !answers[q.id] || String(answers[q.id]).includes('?')).length;
@@ -577,9 +864,7 @@ function submitExam(btn) {
   btn.disabled = true;
   clearInterval(window.__et);
 
-  let score = 0;
-  let max = 0;
-  let correct = 0;
+  let score = 0, max = 0, correct = 0;
   const detail = [];
   for (const q of qs) {
     const w = q.type === 'true_false' ? 1 : q.type === 'short_answer' ? 0.75 : 0.5;
@@ -587,16 +872,20 @@ function submitExam(btn) {
     const given = answers[q.id] || '';
     const ok = Grade.check(q.type, q.answer, given);
     if (ok) { score += w; correct += 1; }
-    detail.push({ q, given, ok, w });
+    detail.push({ q, given, ok });
   }
 
-  const raw = max > 0 ? (score / max) * 100 / 10 : 0;   /* thang 10 */
+  const raw = max > 0 ? (score / max) * 10 : 0;
   const ai = Proctor.flagged();
-  const { outOf10, deducted } = Progress.recordPaper(paper.id, paper.subject, paper.tier, raw, ai);
+  const { outOf10, deducted } = Progress.recordPaper(
+    paper.id, paper.subject, paper.tier, raw, ai,
+  );
   const got = Progress.finishPaper(paper.id);
   const st = Progress.state(paper.subject);
 
-  /* kết quả */
+  /* điểm đua top */
+  const gain = Progress.addBoardPoints(paper.subject, outOf10, paper.tier);
+
   const root = $('#view');
   root.innerHTML = '';
   root.appendChild(el('div', 'sect-title', '<h2>Kết quả</h2>'));
@@ -606,15 +895,17 @@ function submitExam(btn) {
     <div class="result-score">${outOf10.toFixed(2)}<span>/10</span></div>
     <div class="result-meta">
       <p><b>${correct}/${qs.length}</b> câu đúng</p>
-      ${ai ? `<p class="tiny" style="color:var(--bad)">Bị trừ 40% do tín hiệu AI:
-        ${esc(Proctor.reason())} · mất ${deducted.toFixed(2)} điểm</p>` : ''}
+      ${ai ? `<p class="tiny" style="color:var(--bad)">Trừ 40% do tín hiệu AI:
+        ${esc(Proctor.reason() || 'bị đánh dấu')} · mất ${deducted.toFixed(2)} điểm</p>` : ''}
       ${got > 0 ? `<p class="tiny">+${got.toFixed(2)} điểm vì hoàn thành đề</p>` : ''}
-      <p class="tiny">Điểm cao nhất môn này trên đề cơ bản: ${st.best.toFixed(2)}/10
+      ${gain > 0 ? `<p class="tiny">+${gain.toFixed(2)} điểm vinh danh</p>` : ''}
+      <p class="tiny">Cao nhất môn này trên đề cơ bản: ${st.best.toFixed(2)}/10
         ${st.advancedOpen ? '· đề nâng cao đã mở' : '· còn thiếu ' + st.need.toFixed(2)}</p>
     </div>`;
   root.appendChild(head);
 
   const list = el('div', 'grid');
+  list.style.marginTop = '12px';
   detail.slice(0, 80).forEach((d, i) => {
     const row = el('div', 'card res-row ' + (d.ok ? 'ok' : 'bad'));
     row.innerHTML = `
@@ -628,44 +919,72 @@ function submitExam(btn) {
 
   const act = el('div', 'paper-submit');
   const again = el('button', 'btn primary', 'Đề khác');
-  again.addEventListener('click', () => { State.examOpen = null; route('papers'); });
+  again.addEventListener('click', () => { State.exam = null; paint(false); });
+  const board = el('button', 'btn', 'Bảng vinh danh');
+  board.addEventListener('click', () => { State.exam = null; goTab('board'); });
   act.appendChild(again);
+  act.appendChild(board);
   root.appendChild(act);
 
   paintPoints();
 }
 
-/* ─────────────────────────────────────────────── Đấu trường */
+/* ─────────────────────────────────────────────── bảng vinh danh */
 
-VIEWS.arena = function (root) {
-  if (State.sprint) { renderSprint(root); return; }
+function renderBoard(root) {
+  root.appendChild(el('div', 'sect-title',
+    '<h2>Bảng vinh danh</h2><span class="sub">điểm tích từ các đề đã làm trên máy này</span>'));
+
+  const rows = Progress.board();
+
+  if (!rows.length) {
+    root.appendChild(el('div', 'empty',
+      '<h3>Chưa có điểm</h3><p>Làm một đề là có tên trong bảng.</p>'));
+    return;
+  }
+
+  const box = el('div', 'board');
+  rows.forEach((r, i) => {
+    const row = el('div', 'row' + (r.me ? ' me' : ''));
+    row.innerHTML = `
+      <span class="row-rank">${i + 1}</span>
+      <span class="row-av">${esc(sname(r.subject)[0])}</span>
+      <span class="row-name">${esc(sname(r.subject))}
+        ${r.me ? '<span class="tiny"> · bạn</span>' : ''}</span>
+      <span class="row-meta">${r.papers} đề · cao nhất ${r.best.toFixed(2)}</span>
+      <span class="row-pts">${r.points.toFixed(2)}</span>`;
+    box.appendChild(row);
+  });
+  root.appendChild(box);
+
+  root.appendChild(el('p', 'tiny',
+    'Bảng chỉ gồm các lượt trên máy này — web không có server nên không so được với người khác.'));
+}
+
+/* ─────────────────────────────────────────────── đấu trường */
+
+function renderArena(root) {
+  if (State.sprint) return renderSprint(root);
 
   root.appendChild(el('div', 'sect-title',
-    '<h2>Đấu trường</h2><span class="sub">10 câu · 4 phút · xếp hạng trên máy này</span>'));
-
-  const intro = el('section', 'card');
-  intro.innerHTML = `<p class="tiny">Điểm = độ chính xác cộng thưởng tốc độ tối đa 20,
-    trừ 5 mỗi câu sai. Kỷ lục lưu trong máy bạn. Bảng xếp hạng chỉ gồm các lượt trên máy này —
-    không có server nên không so được với người khác.</p>`;
-  root.appendChild(intro);
+    '<h2>Đấu trường</h2><span class="sub">10 câu · 4 phút · kỷ lục lưu trên máy</span>'));
 
   const bar = el('div', 'filters');
   const sel = el('select', 'sel');
-  sel.innerHTML = SUBJECTS.map((s) => `<option value="${s}">${sname(s)}</option>`).join('');
+  sel.innerHTML = ['hoa', 'sinh', 'toan', 'vatly'].map((s) =>
+    `<option value="${s}">${sname(s)}</option>`).join('');
   bar.appendChild(sel);
-  const go = el('button', 'btn primary', 'Bắt đầu');
-  go.addEventListener('click', () => startSprint(sel.value));
-  bar.appendChild(go);
+  const goBtn = el('button', 'btn primary', 'Bắt đầu');
+  goBtn.addEventListener('click', () => startSprint(sel.value));
+  bar.appendChild(goBtn);
   root.appendChild(bar);
 
-  const board = el('section', 'card');
-  board.innerHTML = '<div class="card-h"><h3>Kỷ lục trên máy này</h3></div>';
-  const box = el('div', 'board');
   const hist = Progress.load().sprints || [];
+  const box = el('div', 'board');
   if (!hist.length) {
-    box.innerHTML = '<p class="tiny">Chưa có lượt nào.</p>';
+    box.innerHTML = '<div class="row"><span class="row-name tiny">Chưa có lượt nào.</span></div>';
   } else {
-    hist.slice().reverse().slice(0, 10).forEach((h, i) => {
+    hist.slice().reverse().slice(0, 12).forEach((h, i) => {
       const row = el('div', 'row');
       row.innerHTML = `<span class="row-rank">${i + 1}</span>
         <span class="row-av">${esc(sname(h.subject)[0])}</span>
@@ -675,39 +994,28 @@ VIEWS.arena = function (root) {
       box.appendChild(row);
     });
   }
-  board.appendChild(box);
-  root.appendChild(board);
-};
+  root.appendChild(box);
+}
 
 function startSprint(subject) {
-  const pool = Data.bank().filter((q) => q.subject === subject);
-  if (pool.length < 10) { toast('Môn này chưa đủ câu để mở đấu trường', 'bad'); return; }
+  const pool = Data.bank().filter((q) => q.subject === subject && q.type !== 'true_false');
+  if (pool.length < 10) { toast('Môn này chưa đủ câu', 'bad'); return; }
 
-  const picked = [];
-  const used = new Set();
-  while (picked.length < 10) {
-    const i = Math.floor(Math.random() * pool.length);
-    if (used.has(i)) continue;
-    used.add(i);
-    picked.push(pool[i]);
-  }
-
-  State.sprint = { subject, questions: picked, seconds: 250 };
+  State.sprint = { subject, questions: pick(pool, 10).map((q) => prepareForExam(q, true)), seconds: 250 };
   State.sprintAnswers = {};
   State.sprintStarted = Date.now();
   Proctor.reset();
-  route('arena');
+  paint(false);
 }
 
 function renderSprint(root) {
   const s = State.sprint;
   const head = el('section', 'card paper-head');
-  head.innerHTML = `
-    <div class="card-h"><h3>Đang thi đấu · ${esc(sname(s.subject))}</h3>
-      <span class="spacer"></span><span class="q-timer" id="sprint-timer">4:10</span></div>`;
+  head.innerHTML = `<div class="card-h"><h3>Đang thi đấu · ${esc(sname(s.subject))}</h3>
+    <span class="spacer"></span><span class="q-timer" id="sprint-timer">4:10</span></div>`;
   root.appendChild(head);
 
-  const list = el('div', 'grid');
+  const body = el('div', 'paper-body');
   s.questions.forEach((q, i) => {
     const item = el('section', 'card pq');
     item.innerHTML = `<div class="pq-top"><span class="badge">Câu ${i + 1}</span></div>`;
@@ -731,27 +1039,25 @@ function renderSprint(root) {
         opts.appendChild(b);
       });
       item.appendChild(opts);
-    } else if (q.type === 'short_answer') {
+    } else {
       const inp = el('input', 'short-in');
       inp.placeholder = 'Nhập đáp án…';
       inp.type = 'text';
       inp.addEventListener('input', () => { State.sprintAnswers[q.id] = inp.value.trim(); });
       item.appendChild(inp);
-    } else {
-      item.appendChild(el('p', 'tiny', '(dạng đúng/sai — bỏ qua trong đấu trường)'));
     }
-    list.appendChild(item);
+    body.appendChild(item);
     typeset(item);
   });
-  root.appendChild(list);
+  root.appendChild(body);
 
   const foot = el('div', 'paper-submit');
   const stop = el('button', 'btn ghost', 'Bỏ lượt');
-  stop.addEventListener('click', () => { clearInterval(window.__st); State.sprint = null; route('arena'); });
-  const go = el('button', 'btn primary', 'Nộp lượt');
-  go.addEventListener('click', finishSprint);
+  stop.addEventListener('click', () => { clearInterval(window.__st); State.sprint = null; paint(false); });
+  const goBtn = el('button', 'btn primary', 'Nộp lượt');
+  goBtn.addEventListener('click', finishSprint);
   foot.appendChild(stop);
-  foot.appendChild(go);
+  foot.appendChild(goBtn);
   root.appendChild(foot);
 
   clearInterval(window.__st);
@@ -769,10 +1075,7 @@ function finishSprint() {
   const s = State.sprint;
   const elapsed = Math.min(s.seconds, Math.round((Date.now() - State.sprintStarted) / 1000));
 
-  let correct = 0;
-  let wrong = 0;
-  let weighted = 0;
-  let earned = 0;
+  let correct = 0, wrong = 0, weighted = 0, earned = 0;
   for (const q of s.questions) {
     const w = q.type === 'short_answer' ? 0.75 : 0.5;
     weighted += w;
@@ -786,10 +1089,8 @@ function finishSprint() {
 
   const p = Progress.load();
   p.sprints = p.sprints || [];
-  p.sprints.push({
-    subject: s.subject, score, correct, total: s.questions.length,
-    elapsed, at: new Date().toISOString(),
-  });
+  p.sprints.push({ subject: s.subject, score, correct, total: s.questions.length,
+    elapsed, at: new Date().toISOString() });
   Progress.save();
 
   State.sprint = null;
@@ -797,32 +1098,36 @@ function finishSprint() {
   root.innerHTML = '';
   root.appendChild(el('div', 'sect-title', '<h2>Kết quả lượt đấu</h2>'));
   const head = el('section', 'card result-head');
-  head.innerHTML = `
-    <div class="result-score">${score}<span>đ</span></div>
+  head.innerHTML = `<div class="result-score">${score}<span>đ</span></div>
     <div class="result-meta">
       <p><b>${correct}/${s.questions.length}</b> câu đúng · ${fmtTime(elapsed)}</p>
-      <p class="tiny">Điểm này lưu trong máy bạn, không gửi đi đâu.</p>
+      <p class="tiny">Lưu trên máy này, không gửi đi đâu.</p>
     </div>`;
   root.appendChild(head);
+
+  /* điểm vinh danh cho lượt đấu */
+  const gain = Progress.addBoardPoints(s.subject, score / 12, 'sprint');
+  if (gain > 0) root.appendChild(el('p', 'tiny', `+${gain.toFixed(2)} điểm vinh danh`));
+
   const act = el('div', 'paper-submit');
   const again = el('button', 'btn primary', 'Xem bảng');
-  again.addEventListener('click', () => route('arena'));
+  again.addEventListener('click', () => paint(false));
   act.appendChild(again);
   root.appendChild(act);
 }
 
 /* ─────────────────────────────────────────────── Tiếng Anh */
 
-const enState = { tab: 'vocab', level: '', topic: '', page: 0, quiz: null, quizPicked: null, gram: null };
+const enState = { tab: 'vocab', level: '', topic: '', page: 0, quiz: null, picked: null, gram: null };
 
-VIEWS.english = function (root) {
+function renderEnglish(root) {
   root.appendChild(el('div', 'sect-title',
     '<h2>Tiếng Anh</h2><span class="sub">1.969 từ A2–C2 · 806 câu ngữ pháp</span>'));
 
   const seg = el('div', 'seg');
   [['vocab', 'Từ vựng'], ['quiz', 'Kiểm tra từ'], ['grammar', 'Ngữ pháp']].forEach(([id, label]) => {
     const b = el('button', 'seg-b' + (enState.tab === id ? ' active' : ''), label);
-    b.addEventListener('click', () => { enState.tab = id; route('english'); });
+    b.addEventListener('click', () => { enState.tab = id; paint(false); });
     seg.appendChild(b);
   });
   root.appendChild(seg);
@@ -830,7 +1135,7 @@ VIEWS.english = function (root) {
   if (enState.tab === 'vocab') return enVocab(root);
   if (enState.tab === 'quiz') return enQuiz(root);
   return enGrammar(root);
-};
+}
 
 function enVocab(root) {
   const bar = el('div', 'filters');
@@ -838,14 +1143,14 @@ function enVocab(root) {
   lv.innerHTML = '<option value="">Mọi trình độ</option>' +
     ['A2', 'B1', 'B2', 'C1', 'C2'].map((x) =>
       `<option value="${x}"${enState.level === x ? ' selected' : ''}>${x}</option>`).join('');
-  lv.addEventListener('change', (e) => { enState.level = e.target.value; enState.page = 0; route('english'); });
+  lv.addEventListener('change', (e) => { enState.level = e.target.value; enState.page = 0; paint(false); });
   bar.appendChild(lv);
 
   const tp = el('select', 'sel');
   const topics = [...new Set(Data.vocab().map((w) => w.topic))].sort();
   tp.innerHTML = '<option value="">Mọi chủ đề</option>' +
     topics.map((x) => `<option value="${x}"${enState.topic === x ? ' selected' : ''}>${x}</option>`).join('');
-  tp.addEventListener('change', (e) => { enState.topic = e.target.value; enState.page = 0; route('english'); });
+  tp.addEventListener('change', (e) => { enState.topic = e.target.value; enState.page = 0; paint(false); });
   bar.appendChild(tp);
   root.appendChild(bar);
 
@@ -860,6 +1165,7 @@ function enVocab(root) {
   root.appendChild(el('p', 'tiny', `${total} từ · trang ${enState.page + 1}`));
 
   const grid = el('div', 'vocab-grid');
+  grid.style.marginTop = '10px';
   page.forEach((w) => {
     const c = el('div', 'vocab');
     c.innerHTML = `
@@ -876,12 +1182,12 @@ function enVocab(root) {
   const act = el('div', 'q-actions');
   if (enState.page > 0) {
     const prev = el('button', 'btn ghost', '← Trước');
-    prev.addEventListener('click', () => { enState.page -= 1; route('english'); });
+    prev.addEventListener('click', () => { enState.page -= 1; paint(false); });
     act.appendChild(prev);
   }
   if ((enState.page + 1) * per < total) {
     const next = el('button', 'btn ghost', 'Sau →');
-    next.addEventListener('click', () => { enState.page += 1; route('english'); });
+    next.addEventListener('click', () => { enState.page += 1; paint(false); });
     act.appendChild(next);
   }
   root.appendChild(act);
@@ -893,12 +1199,16 @@ function enQuiz(root) {
   lv.innerHTML = '<option value="">Mọi trình độ</option>' +
     ['A2', 'B1', 'B2', 'C1', 'C2'].map((x) => `<option value="${x}">${x}</option>`).join('');
   bar.appendChild(lv);
-  const go = el('button', 'btn primary', 'Câu mới');
-  go.addEventListener('click', () => { enState.quiz = makeVocabQuiz(lv.value); enState.quizPicked = null; route('english'); });
-  bar.appendChild(go);
+  const goBtn = el('button', 'btn primary', 'Câu mới');
+  goBtn.addEventListener('click', () => {
+    enState.quiz = makeVocabQuiz(lv.value);
+    enState.picked = null;
+    paint(false);
+  });
+  bar.appendChild(goBtn);
   root.appendChild(bar);
 
-  if (!enState.quiz) { enState.quiz = makeVocabQuiz(''); enState.quizPicked = null; }
+  if (!enState.quiz) { enState.quiz = makeVocabQuiz(''); enState.picked = null; }
   const q = enState.quiz;
 
   const card = el('section', 'card');
@@ -916,8 +1226,8 @@ function enQuiz(root) {
     t.textContent = q.options[k];
     b.appendChild(t);
     b.addEventListener('click', () => {
-      if (enState.quizPicked) return;
-      enState.quizPicked = k;
+      if (enState.picked) return;
+      enState.picked = k;
       $$('.opt', opts).forEach((n) => {
         const kk = $('.opt-key', n).textContent.trim();
         n.disabled = true;
@@ -965,10 +1275,8 @@ function makeVocabQuiz(level) {
     if (w === head) answer = keys[i];
   });
 
-  return {
-    word: head.word, ipa: head.ipa, pos: head.pos, topic: head.topic, level: head.level,
-    options, answer, example: head.example,
-  };
+  return { word: head.word, ipa: head.ipa, pos: head.pos, topic: head.topic,
+    level: head.level, options, answer, example: head.example };
 }
 
 function enGrammar(root) {
@@ -978,9 +1286,9 @@ function enGrammar(root) {
   grp.innerHTML = '<option value="">Mọi nhóm</option>' +
     groups.map((g) => `<option value="${g}">${g}</option>`).join('');
   bar.appendChild(grp);
-  const go = el('button', 'btn primary', 'Câu mới');
-  go.addEventListener('click', () => { enState.gram = pickGrammar(grp.value); route('english'); });
-  bar.appendChild(go);
+  const goBtn = el('button', 'btn primary', 'Câu mới');
+  goBtn.addEventListener('click', () => { enState.gram = pickGrammar(grp.value); paint(false); });
+  bar.appendChild(goBtn);
   root.appendChild(bar);
 
   if (!enState.gram) enState.gram = pickGrammar('');
@@ -1000,33 +1308,15 @@ function enGrammar(root) {
     card.appendChild(fb);
   };
 
-  if (g.shell === 'mcq' && g.options) {
+  const choices = g.shell === 'mcq' ? g.options : g.shell === 'error' ? g.parts : null;
+
+  if (choices) {
     const opts = el('div', 'opts');
-    Object.keys(g.options).sort().forEach((k) => {
+    Object.keys(choices).sort().forEach((k) => {
       const b = el('button', 'opt');
       b.innerHTML = `<span class="opt-key">${esc(k)}</span>`;
       const t = el('span', 'opt-txt');
-      t.textContent = g.options[k];
-      b.appendChild(t);
-      b.addEventListener('click', () => {
-        $$('.opt', opts).forEach((n) => {
-          const kk = $('.opt-key', n).textContent.trim();
-          n.disabled = true;
-          if (kk === g.answer) n.classList.add('right');
-          else if (kk === k) n.classList.add('wrong');
-        });
-        reveal();
-      });
-      opts.appendChild(b);
-    });
-    card.appendChild(opts);
-  } else if (g.shell === 'error' && g.parts) {
-    const opts = el('div', 'opts');
-    Object.keys(g.parts).sort().forEach((k) => {
-      const b = el('button', 'opt');
-      b.innerHTML = `<span class="opt-key">${esc(k)}</span>`;
-      const t = el('span', 'opt-txt');
-      t.textContent = g.parts[k];
+      t.textContent = choices[k];
       b.appendChild(t);
       b.addEventListener('click', () => {
         $$('.opt', opts).forEach((n) => {
@@ -1059,9 +1349,9 @@ function pickGrammar(group) {
   return p[Math.floor(Math.random() * p.length)];
 }
 
-/* ─────────────────────────────────────────────── Tiến độ */
+/* ─────────────────────────────────────────────── tiến độ */
 
-VIEWS.progress = function (root) {
+function renderProgress(root) {
   root.appendChild(el('div', 'sect-title',
     '<h2>Tiến độ của bạn</h2><span class="sub">lưu trong máy này</span>'));
 
@@ -1070,11 +1360,7 @@ VIEWS.progress = function (root) {
   const papers = Object.keys(p.papers).length;
 
   const stats = el('div', 'hero-stats');
-  [
-    ['Điểm', p.points.toFixed(2)],
-    ['Bài đã học', lessons],
-    ['Đề đã làm', papers],
-  ].forEach(([label, val]) => {
+  [['Điểm', p.points.toFixed(2)], ['Bài đã học', lessons], ['Đề đã làm', papers]].forEach(([label, val]) => {
     const s = el('div', 'hero-stat');
     s.innerHTML = `<b>${esc(String(val))}</b><span>${esc(label)}</span>`;
     stats.appendChild(s);
@@ -1083,19 +1369,21 @@ VIEWS.progress = function (root) {
 
   const per = el('section', 'card');
   per.innerHTML = '<div class="card-h"><h3>Theo môn</h3></div>';
-  SUBJECTS.forEach((id) => {
+  Object.keys(SUBJ).forEach((id) => {
     const s = Progress.state(id);
     const row = el('div', 'row');
+    row.style.borderBottom = '1px solid var(--line)';
     row.innerHTML = `
       <span class="row-av">${esc(sname(id)[0])}</span>
       <span class="row-name">${esc(sname(id))}</span>
-      <span class="row-meta">${s.lessons} bài · cao nhất ${s.best.toFixed(2)}/10</span>
+      <span class="row-meta">${s.lessons} bài · ${s.best.toFixed(2)}/10</span>
       <span class="badge ${s.advancedOpen ? 'ok' : ''}">${s.advancedOpen ? 'mở nâng cao' : 'chưa mở'}</span>`;
     per.appendChild(row);
   });
   root.appendChild(per);
 
   const hist = el('section', 'card');
+  hist.style.marginTop = '12px';
   hist.innerHTML = '<div class="card-h"><h3>Đề đã làm</h3></div>';
   const ids = Object.keys(p.papers);
   if (!ids.length) {
@@ -1104,8 +1392,9 @@ VIEWS.progress = function (root) {
     ids.slice(-15).reverse().forEach((id) => {
       const r = p.papers[id];
       const row = el('div', 'row');
+      row.style.borderBottom = '1px solid var(--line)';
       row.innerHTML = `
-        <span class="row-name">${esc(id)}</span>
+        <span class="row-name">${esc(id.replace('gen-', 'đề tạo · '))}</span>
         <span class="row-meta">${new Date(r.at).toLocaleDateString('vi-VN')}${r.ai ? ' · AI' : ''}</span>
         <span class="row-pts">${r.score.toFixed(2)}</span>`;
       hist.appendChild(row);
@@ -1118,17 +1407,17 @@ VIEWS.progress = function (root) {
   reset.addEventListener('click', () => {
     if (!confirm('Xoá toàn bộ điểm và lịch sử trên máy này?')) return;
     Progress.reset();
-    route('progress');
+    paint(false);
   });
   act.appendChild(reset);
   root.appendChild(act);
-};
+}
 
 /* ─────────────────────────────────────────────── khởi động */
 
 function paintPoints() {
   const chip = $('#points-chip');
-  if (chip) chip.textContent = Progress.state(State.subject).points.toFixed(2);
+  if (chip) chip.textContent = Progress.state('').points.toFixed(2);
 }
 
 function boot() {
@@ -1136,37 +1425,33 @@ function boot() {
   Proctor.start();
 
   const bonus = Progress.loginBonus();
-  paintPoints();
   if (bonus > 0) toast('Đăng nhập hôm nay: +' + bonus.toFixed(2) + ' điểm', 'ok');
 
   $$('[data-go]').forEach((b) => b.addEventListener('click', (e) => {
     e.preventDefault();
-    route(b.dataset.go);
+    goTab(b.dataset.go === 'home' ? 'home' : b.dataset.go);
   }));
 
   window.addEventListener('hashchange', () => {
-    const want = (location.hash || '#home').slice(1);
-    if (want !== State.view) route(want, false);
+    fromHash();
+    paint(false);
   });
 
-  const fromHash = (location.hash || '').replace(/^#/, '');
-  route(VIEWS[fromHash] ? fromHash : 'home');
+  fromHash();
+  paint();
   paintPoints();
 
-  // Trạng thái công khai: không chặn trang, không bắt buộc có máy chủ.
+  /* trạng thái công khai: không chặn trang, không bắt buộc có máy chủ */
   if (typeof Status !== 'undefined') {
     Status.load().then((s) => {
       if (!s) return;
-
       if (s.maintenance) {
         document.body.appendChild(Status.curtain(s.note));
-        // thử lại mỗi phút, để khi chủ web tắt bảo trì thì trang tự mở
         setInterval(() => Status.load().then((x) => {
           if (x && !x.maintenance) location.reload();
         }), 60000);
         return;
       }
-
       const bar = Status.banner(s.announcement);
       if (bar) {
         const header = document.querySelector('.topbar');

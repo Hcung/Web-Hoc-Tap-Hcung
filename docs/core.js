@@ -1,22 +1,22 @@
 /*
   Hcung · Web Học Tập — máy chấm điểm tại chỗ
 
-  Mọi thứ chạy trong trình duyệt: không có server, không có tài khoản, không có dữ liệu
-  gửi đi đâu. Tiến độ lưu trong localStorage của máy đang dùng.
+  Mọi thứ chạy trong trình duyệt: không server, không tài khoản, không gửi dữ liệu đi đâu.
+  Tiến độ lưu trong localStorage của máy đang dùng.
 
-  Ba thứ được tính ở đây, khớp với thiết kế đã chốt:
+  Bốn thứ được tính ở đây:
 
-    điểm        +0,2 mỗi bài học xong, +0,2 mỗi đề xong,
-                đăng nhập mỗi ngày + random 0,01–0,5
+    điểm học    +0,2 mỗi bài học xong, +0,2 mỗi đề xong
+    đăng nhập   + random 0,01–0,5 mỗi ngày
+    vinh danh   điểm tích theo môn, dùng cho bảng xếp hạng
     lộ trình    đề nâng cao mở khi một đề cơ bản đạt >= 8,5/10
-    phạt AI     40% số điểm, và điểm sau phạt mới là điểm dùng để mở khoá
 
-  Điểm lưu bằng số thực. localStorage trả về chuỗi, nên mọi chỗ đọc đều parse và mọi
-  chỗ ghi đều làm tròn 2 chữ số — đó là nguồn lỗi số 1 của kiểu lưu này.
+  `localStorage` trả về chuỗi, nên mọi chỗ đọc đều parse và mọi chỗ ghi đều làm tròn
+  hai chữ số. Đó là nguồn lỗi số một của kiểu lưu này.
 */
 'use strict';
 
-const KEY = 'hcung_progress_v1';
+const KEY = 'hcung_progress_v2';
 const DEVICE_KEY = 'hcung_device_v1';
 
 const Progress = {
@@ -31,12 +31,13 @@ const Progress = {
       raw = null;
     }
     this.data = raw && typeof raw === 'object' ? raw : this.blank();
-    // bảo đảm mọi trường tồn tại, kể cả khi bản lưu cũ thiếu
     this.data.lessons = this.data.lessons || {};
     this.data.papers = this.data.papers || {};
+    this.data.best = this.data.best || {};
+    this.data.board = this.data.board || {};
+    this.data.sprints = this.data.sprints || [];
     this.data.points = Number(this.data.points) || 0;
     this.data.lastLogin = this.data.lastLogin || '';
-    this.data.best = this.data.best || {};
     return this.data;
   },
 
@@ -46,8 +47,10 @@ const Progress = {
       created: new Date().toISOString(),
       points: 0,
       lessons: {},   // "môn|chủ đề" -> ISO date
-      papers: {},    // paper id -> { score, outOf10, ai, at }
+      papers: {},    // paper id -> { score, outOf10, ai, at, done }
       best: {},      // môn -> điểm cao nhất trên đề cơ bản, sau phạt
+      board: {},     // môn -> điểm vinh danh
+      sprints: [],
       lastLogin: '',
     };
   },
@@ -56,7 +59,6 @@ const Progress = {
     try {
       localStorage.setItem(KEY, JSON.stringify(this.data));
     } catch (e) {
-      // hết dung lượng: không làm sập trang, chỉ báo một lần
       if (!this.warned) {
         this.warned = true;
         console.warn('không lưu được tiến độ:', e.message);
@@ -75,7 +77,11 @@ const Progress = {
     return id;
   },
 
-  /** +0,2 cho một bài, một lần duy nhất. Trả về số điểm vừa cộng. */
+  lessonDone(subject, topic) {
+    return !!this.load().lessons[subject + '|' + topic];
+  },
+
+  /** +0,2 cho một bài, một lần duy nhất. */
   finishLesson(subject, topic) {
     const p = this.load();
     const k = subject + '|' + topic;
@@ -89,8 +95,9 @@ const Progress = {
   /** +0,2 cho một đề, một lần duy nhất. */
   finishPaper(paperId) {
     const p = this.load();
-    if (p.papers[paperId] && p.papers[paperId].done) return 0;
+    if (p.papers[paperId] && p.papers[paperId].paid) return 0;
     p.points = round2(p.points + 0.2);
+    if (p.papers[paperId]) p.papers[paperId].paid = true;
     this.save();
     return 0.2;
   },
@@ -110,8 +117,8 @@ const Progress = {
   /**
    * Ghi kết quả một đề.
    *
-   * `ai` đến từ cờ giám sát của client. Điểm sau phạt là con số được lưu và được dùng để
-   * mở khoá, nên một lượt có AI không thể mở đề nâng cao dù điểm thô đủ 8,5.
+   * Điểm sau phạt là con số được lưu và được dùng để mở khoá, nên một lượt có AI không
+   * thể mở đề nâng cao dù điểm thô đủ 8,5.
    */
   recordPaper(paperId, subject, tier, outOf10raw, ai) {
     const p = this.load();
@@ -132,10 +139,46 @@ const Progress = {
     return { outOf10, deducted: round2(outOf10raw - outOf10) };
   },
 
+  /**
+   * Điểm vinh danh cho một lượt làm bài.
+   *
+   * Công thức: điểm thi (0–10) nhân hệ số, cộng thưởng nếu đề nâng cao. Đề nâng cao đáng
+   * hơn đề cơ bản để bảng xếp hạng không chỉ toàn người làm đề dễ.
+   */
+  addBoardPoints(subject, outOf10, tier) {
+    const p = this.load();
+    const factor = tier === 'advanced' ? 1.5 : tier === 'sprint' ? 0.4 : 1.0;
+    const gain = round2(Math.max(0, outOf10) * factor);
+    if (gain <= 0) return 0;
+    p.board[subject] = round2((Number(p.board[subject]) || 0) + gain);
+    this.save();
+    return gain;
+  },
+
+  /** Bảng vinh danh: các môn, sắp theo điểm. */
+  board() {
+    const p = this.load();
+    const rows = [];
+    for (const [subject, points] of Object.entries(p.board)) {
+      if (!points) continue;
+      const papers = Object.keys(p.papers).length;
+      rows.push({
+        subject,
+        points: round2(points),
+        best: round2(Number(p.best[subject]) || 0),
+        papers,
+        me: true,
+      });
+    }
+    return rows.sort((a, b) => b.points - a.points);
+  },
+
   /** Trạng thái lộ trình của một môn. */
   state(subject) {
     const p = this.load();
-    const lessons = Object.keys(p.lessons).filter((k) => k.startsWith(subject + '|')).length;
+    const lessons = subject
+      ? Object.keys(p.lessons).filter((k) => k.startsWith(subject + '|')).length
+      : Object.keys(p.lessons).length;
     const papers = Object.keys(p.papers).length;
     const best = round2(Number(p.best[subject]) || 0);
     return {
@@ -161,10 +204,10 @@ function round2(x) {
 /* ─────────────────────────────────────────────── chấm đáp án */
 
 /**
- * So khớp đáp án, cùng quy tắc với bản Rust:
+ * So khớp đáp án, cùng quy tắc với bản Rust cũ:
  *   mcq          chữ cái đầu, không phân biệt hoa thường
  *   true_false   bốn dấu Đ/S, bỏ qua dấu ngăn
- *   short_answer bỏ khoảng trắng, dấu phẩy = dấu chấm, chịu sai số làm tròn 0,5%
+ *   short_answer bỏ khoảng trắng, dấu phẩy = dấu chấm, chịu sai số 0,5%
  */
 const Grade = {
   letter(s) {
@@ -200,7 +243,7 @@ const Grade = {
     }
     if (type === 'true_false') {
       const a = this.marks(g);
-      // "ĐSĐS" là 4 ký tự, không phải 4 byte: đếm bằng [...str] chứ không dùng .length
+      /* "ĐSĐS" là bốn ký tự, không phải bốn byte: đếm bằng [...str] */
       return [...a].length === 4 && a === this.marks(e);
     }
 
@@ -220,30 +263,22 @@ const Grade = {
 /* ─────────────────────────────────────────────── giám sát */
 
 /**
- * Tín hiệu giám sát, chạy ngầm. Không chặn ai; chỉ tạo ra một cờ để bước chấm trừ 40%.
+ * Tín hiệu giám sát, chạy ngầm. Không chặn ai; chỉ tạo cờ để bước chấm trừ 40%.
  *
- * Ngưỡng thấp có chủ đích: đây là môi trường không có server để đối chiếu, nên chỉ những
- * dấu hiệu rõ ràng mới bị tính — rời tab nhiều lần, paste đáp án, hoặc trình duyệt tự động.
+ * Ngưỡng đặt cao có chủ đích: không có server để đối chiếu, nên chỉ những dấu hiệu rõ
+ * ràng mới bị tính — paste đáp án nhiều lần, hoặc rời tab quá nhiều, hoặc trình duyệt tự
+ * động hoá. Rời tab một hai lần là chuyện bình thường, không phạt.
  */
 const Proctor = {
-  signals: {
-    hidden: 0,
-    paste: 0,
-    copy: 0,
-    automation: false,
-  },
+  signals: { hidden: 0, paste: 0, copy: 0, automation: false },
 
   start() {
     this.signals.automation = !!navigator.webdriver;
-
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) this.signals.hidden += 1;
     });
     document.addEventListener('paste', () => { this.signals.paste += 1; });
     document.addEventListener('copy', () => { this.signals.copy += 1; });
-    document.addEventListener('contextmenu', (e) => {
-      if (State.examOpen) { e.preventDefault(); this.signals.copy += 1; }
-    });
   },
 
   reset() {
@@ -252,7 +287,6 @@ const Proctor = {
     this.signals.copy = 0;
   },
 
-  /** Cờ AI: hai tín hiệu mạnh là đủ, không cộng dồn nhiễu. */
   flagged() {
     const s = this.signals;
     return s.automation || s.paste >= 2 || s.hidden >= 4;
