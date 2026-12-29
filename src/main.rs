@@ -21,6 +21,7 @@ mod exams;
 mod gemini;
 mod mastery;
 mod proctor;
+mod rules;
 mod state;
 
 use axum::http::StatusCode;

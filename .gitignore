@@ -43,3 +43,12 @@ Thumbs.db
 
 /bd.log
 
+
+/be.log
+/bf.log
+/bg.log
+/t3.log
+/t4.log
+/test*.log
+Cargo.lock.bak
+

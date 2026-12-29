@@ -4,6 +4,9 @@ Web ôn thi tốt nghiệp THPT chạy bằng Rust, một binary, không cần c
 
 ## Chạy
 
+> Muốn đưa trang lên GitHub Pages mà vẫn chạy server ở nhà: xem
+> [CACH_CHAY.md](CACH_CHAY.md).
+
 ```
 exam-server.exe
 ```

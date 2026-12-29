@@ -21,7 +21,9 @@
 
 /* ─────────────────────────────────────────────────────── 1. state */
 
-const API = '';
+// Empty means "same origin": correct when the page is served by exam-server.exe itself.
+// On GitHub Pages, docs/config.js sets window.HCUNG_API to the home server's address.
+const API = (typeof window !== 'undefined' && window.HCUNG_API) ? window.HCUNG_API : '';
 const DEVICE_KEY = 'hcung_device_v1';
 const S = {
   me: null,
@@ -192,12 +194,25 @@ function showNudge(title, body) {
 }
 
 async function api(path, opts = {}) {
-  const res = await fetch(API + path, {
-    credentials: 'same-origin',
-    headers: opts.body ? { 'Content-Type': 'application/json' } : {},
-    ...opts,
-    body: opts.body ? JSON.stringify(opts.body) : undefined,
-  });
+  let res;
+  try {
+    res = await fetch(API + path, {
+      // the session cookie has to travel when the API is on another origin
+      credentials: API ? 'include' : 'same-origin',
+      headers: opts.body ? { 'Content-Type': 'application/json' } : {},
+      ...opts,
+      body: opts.body ? JSON.stringify(opts.body) : undefined,
+    });
+  } catch (netErr) {
+    // No HTTP response at all: the server is down, not complaining. On the public build
+    // this is the normal state whenever the home machine is off, so it must read as
+    // "closed for maintenance", not as a broken page.
+    showMaintenance({
+      title: 'Server đang tắt',
+      body: 'Máy chủ học tập hiện không chạy. Trang sẽ tự thử lại mỗi 20 giây.',
+    });
+    throw new Error('offline');
+  }
   if (res.status === 503) {
     const j = await res.json().catch(() => ({}));
     if (j.maintenance) { showMaintenance(j); throw new Error('maintenance'); }
@@ -739,10 +754,30 @@ async function submit(answer) {
     const fb = el('div', 'feedback ' + (r.correct ? 'ok' : 'bad'));
     const head = r.correct ? '✓ Chính xác' : '✕ Chưa đúng — đáp án ' + r.expected;
     fb.innerHTML = `<h4>${esc(head)}</h4>`;
+
+    // The formula comes first. It is one line and it is the part that transfers to the
+    // next question of the same shape. The prose explanation is kept behind a toggle.
+    if (r.formula) {
+      const f = el('div', 'formula');
+      f.textContent = r.formula;
+      fb.appendChild(f);
+    }
     if (r.explain) {
-      const p = document.createElement('p');
-      p.textContent = r.explain;
-      fb.appendChild(p);
+      if (r.formula) {
+        const det = document.createElement('details');
+        det.className = 'explain-more';
+        const sum = document.createElement('summary');
+        sum.textContent = 'Giải thích đầy đủ';
+        det.appendChild(sum);
+        const p = document.createElement('p');
+        p.textContent = r.explain;
+        det.appendChild(p);
+        fb.appendChild(det);
+      } else {
+        const p = document.createElement('p');
+        p.textContent = r.explain;
+        fb.appendChild(p);
+      }
     }
     if (card) card.appendChild(fb);
     typeset(fb);
@@ -928,7 +963,8 @@ async function viewPapers(root) {
           <span class="badge">${esc(TERM_LABEL[p.term] || p.term)}</span>
         </div>
         <h4>${esc(p.title)}</h4>
-        <p class="tiny">${esc(p.topic || '')}</p>
+        <p class="tiny">${esc(p.topic || '')}${p.author && p.author !== p.topic
+          ? ' · ' + esc(p.author) : ''}</p>
         <div class="paper-foot">
           <span>${p.count} câu</span>
           <span>thang 10</span>

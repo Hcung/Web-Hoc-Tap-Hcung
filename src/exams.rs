@@ -62,6 +62,8 @@ pub struct PaperMeta {
     pub subject: String,
     pub term: String,
     pub topic: String,
+    /// Teacher or centre that produced the paper, empty when unknown.
+    pub author: String,
     pub count: usize,
     /// Sum of the per-type weights, so the client can show "tối đa N điểm".
     pub max_score: f64,
@@ -74,6 +76,7 @@ pub struct Paper {
     pub subject: String,
     pub term: String,
     pub topic: String,
+    pub author: String,
     pub questions: Vec<PaperQuestion>,
     pub keys: HashMap<String, AnswerKey>,
 }
@@ -86,6 +89,7 @@ impl Paper {
             subject: self.subject.clone(),
             term: self.term.clone(),
             topic: self.topic.clone(),
+            author: self.author.clone(),
             count: self.questions.len(),
             max_score: self
                 .questions
@@ -134,6 +138,8 @@ struct RawPaper {
     term: String,
     #[serde(default)]
     topic: String,
+    #[serde(default)]
+    author: String,
     questions: Vec<RawQuestion>,
 }
 
@@ -189,6 +195,7 @@ impl Exams {
                 subject: r.subject.clone(),
                 term: r.term.clone(),
                 topic: r.topic,
+                author: r.author,
                 questions,
                 keys,
             };
@@ -318,6 +325,7 @@ mod tests {
             subject: "hoa".into(),
             term: "hk2".into(),
             topic: "Chương 5".into(),
+            author: "Thầy A".into(),
             questions: vec![
                 PaperQuestion {
                     id: "q1".into(),

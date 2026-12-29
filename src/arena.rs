@@ -414,7 +414,7 @@ mod tests {
     #[test]
     fn guessing_everything_scores_zero_or_below() {
         // 10 wrong answers: base 0, speed 20, penalty 50 -> clamped to 0
-        let score = (0.0 + 20.0 - 50.0).round().clamp(0.0, 120.0) as i64;
+        let score = (0.0f64 + 20.0 - 50.0).round().clamp(0.0, 120.0) as i64;
         assert_eq!(score, 0);
     }
 }

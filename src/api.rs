@@ -635,6 +635,22 @@ async fn submit_answer(
     let correct = crate::compare::check(qtype, &expected, &req.answer);
     let chars = q["stem"].as_str().map(|s| s.len()).unwrap_or(0);
 
+    // One-line formula, only when a checked rule reproduces the stored key. The client
+    // shows this instead of the prose explanation when it is present.
+    let formula = crate::rules::derive(
+        q["subject"].as_str().unwrap_or(""),
+        q["stem"].as_str().unwrap_or(""),
+        &q["options"]
+            .as_object()
+            .map(|m| {
+                m.iter()
+                    .map(|(k, v)| (k.clone(), v.as_str().unwrap_or("").to_string()))
+                    .collect()
+            })
+            .unwrap_or_default(),
+        &expected,
+    );
+
     let streak_fast = st.bump_fast_streak(&who.user_id, req.seconds < 2.5);
     let verdict = proctor::evaluate(&req.signals, req.seconds, chars, streak_fast);
 
@@ -684,6 +700,7 @@ async fn submit_answer(
         "correct": correct,
         "expected": expected,
         "explain": q["explain"],
+        "formula": formula,
         "points": award.points,
         "points_reason": award.reason,
         "capped_today": award.capped,
