@@ -931,7 +931,7 @@ async function viewPapers(root) {
         <p class="tiny">${esc(p.topic || '')}</p>
         <div class="paper-foot">
           <span>${p.count} câu</span>
-          <span>${p.max_score.toFixed(1)} điểm</span>
+          <span>thang 10</span>
         </div>`;
       card.addEventListener('click', () => openPaper(p.id));
       grid.appendChild(card);
@@ -988,7 +988,7 @@ function renderPaper(root) {
       <span class="q-timer" id="paper-timer">0:00</span>
     </div>
     <p class="tiny">${esc(subjectName(meta.subject))} · ${esc(TERM_LABEL[meta.term] || meta.term)}
-      · ${meta.count} câu · ${meta.max_score.toFixed(1)} điểm</p>
+      · ${meta.count} câu · chấm theo trọng số dạng câu, quy về thang 10</p>
     <div class="bar"><i id="paper-progress" style="transform:scaleX(0)"></i></div>`;
   root.appendChild(head);
 
@@ -1132,7 +1132,8 @@ function renderPaperResult(r) {
     <div class="result-score">${r.percent}<span>%</span></div>
     <div class="result-meta">
       <p><b>${r.correct}/${r.total}</b> câu đúng</p>
-      <p class="tiny">${r.score.toFixed(2)} / ${r.max_score.toFixed(2)} điểm theo trọng số</p>
+      <p class="tiny">${(r.percent / 10).toFixed(2)} / 10 điểm</p>
+      <p class="tiny">trọng số: ${r.score.toFixed(2)} trên ${r.max_score.toFixed(2)}</p>
       ${r.points > 0 ? `<p class="tiny">+${r.points} điểm mastery</p>` : ''}
     </div>`;
   root.appendChild(head);
@@ -1181,8 +1182,28 @@ async function viewArena(root) {
     (S.meta?.subjects || []).map((s) =>
       `<option value="${s.id}">${esc(s.name)}</option>`).join('');
   bar.appendChild(sel);
+
+  // Chapter picker: "học xong bài nào thì đua luôn bài đó" becomes one extra click.
+  const topicSel = el('select', 'sel');
+  topicSel.innerHTML = '<option value="">Cả môn</option>';
+  const fillTopics = async (subject) => {
+    topicSel.innerHTML = '<option value="">Cả môn</option>';
+    if (!subject) return;
+    try {
+      const r = await api('/api/study/topics?subject=' + encodeURIComponent(subject));
+      (r.topics || []).forEach((row) => {
+        const o = document.createElement('option');
+        o.value = row.topic;
+        o.textContent = row.topic.length > 34 ? row.topic.slice(0, 32) + '\u2026' : row.topic;
+        topicSel.appendChild(o);
+      });
+    } catch { /* the subject still works without chapters */ }
+  };
+  sel.addEventListener('change', () => fillTopics(sel.value));
+  bar.appendChild(topicSel);
+
   const go = el('button', 'btn primary', 'Bắt đầu');
-  go.addEventListener('click', () => startSprint(sel.value, go));
+  go.addEventListener('click', () => startSprint(sel.value, topicSel.value, go));
   bar.appendChild(go);
   root.appendChild(bar);
 
@@ -1229,11 +1250,14 @@ async function loadArenaBoard(scope, box) {
   }
 }
 
-async function startSprint(subject, btn) {
+async function startSprint(subject, topic, btn) {
   btn.disabled = true;
   btn.textContent = 'Đang mở…';
   try {
-    const s = await api('/api/arena/start?subject=' + encodeURIComponent(subject || ''));
+    const qs = new URLSearchParams();
+    if (subject) qs.set('subject', subject);
+    if (topic) qs.set('topic', topic);
+    const s = await api('/api/arena/start?' + qs.toString());
     S.sprint = s;
     S.sprintAnswers = {};
     S.sprintStartedAt = Date.now();
@@ -1253,6 +1277,7 @@ function renderSprint(root) {
   head.innerHTML = `
     <div class="card-h"><h3>Đang thi đấu</h3><span class="spacer"></span>
       <span class="q-timer" id="sprint-timer">${fmtSeconds(S.sprintLeft)}</span></div>
+    ${s.topic ? `<p class="tiny" style="margin:0 0 8px">${'$'}{esc(s.topic)}</p>` : ''}
     <div class="bar"><i id="sprint-progress" style="transform:scaleX(0)"></i></div>`;
   root.appendChild(head);
 

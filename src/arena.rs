@@ -61,6 +61,7 @@ pub struct SprintQuestion {
 pub struct Sprint {
     pub run_id: String,
     pub subject: String,
+    pub topic: String,
     pub seconds: i64,
     pub questions: Vec<SprintQuestion>,
 }
@@ -82,8 +83,8 @@ pub struct SprintResult {
 ///
 /// The questions are drawn from the same in-memory bank the study view uses, so no new
 /// data has to be loaded and the memory cost is a vector of clones for one request.
-pub fn build(st: &crate::AppState, subject: &str) -> Option<Sprint> {
-    let pool: Vec<usize> = if subject.is_empty() {
+pub fn build(st: &crate::AppState, subject: &str, topic: &str) -> Option<Sprint> {
+    let base: Vec<usize> = if subject.is_empty() {
         (0..st.bank.len()).collect()
     } else {
         match st.by_subject.get(subject) {
@@ -91,6 +92,26 @@ pub fn build(st: &crate::AppState, subject: &str) -> Option<Sprint> {
             None => return None,
         }
     };
+
+    let pool: Vec<usize> = if topic.is_empty() {
+        base
+    } else {
+        let narrowed: Vec<usize> = base
+            .into_iter()
+            .filter(|i| st.bank[*i]["topic"].as_str().unwrap_or("") == topic)
+            .collect();
+        // A chapter with fewer than ten questions cannot make a sprint. Falling back to
+        // the whole subject is better than refusing to start.
+        if narrowed.len() >= SPRINT_SIZE {
+            narrowed
+        } else {
+            match st.by_subject.get(subject) {
+                Some(v) => v.clone(),
+                None => return None,
+            }
+        }
+    };
+
     if pool.len() < SPRINT_SIZE {
         return None;
     }
@@ -145,6 +166,7 @@ pub fn build(st: &crate::AppState, subject: &str) -> Option<Sprint> {
     Some(Sprint {
         run_id,
         subject: if subject.is_empty() { "all".into() } else { subject.to_string() },
+        topic: topic.to_string(),
         seconds: SPRINT_SECONDS,
         questions,
     })

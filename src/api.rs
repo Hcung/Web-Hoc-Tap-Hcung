@@ -1038,7 +1038,8 @@ async fn arena_start(
     }
 
     let subject = q.get("subject").cloned().unwrap_or_default();
-    match crate::arena::build(&st, &subject) {
+    let topic = q.get("topic").cloned().unwrap_or_default();
+    match crate::arena::build(&st, &subject, &topic) {
         Some(s) => Json(s).into_response(),
         None => (StatusCode::NOT_FOUND, "môn này chưa đủ câu để mở đấu trường").into_response(),
     }
