@@ -1,77 +1,31 @@
-# build output
+# build output và dữ liệu chạy máy — không đẩy lên GitHub
 /target/
-*.pdb
-*.ilk
-*.exp
-*.lib
-
-# secrets: never commit
-/secrets.txt
-/dist/secrets.txt
-
-# runtime data: holds one machine's users, never commit it
-/data/exam.db
-/data/exam.db-shm
-/data/exam.db-wal
-/dist/data/exam.db
-/dist/data/exam.db-shm
-/dist/data/exam.db-wal
-
-# local logs
-*.log
-build*.log
-b*.log
-run*.log
-
-# editor
-.vscode/
-.idea/
-*.swp
-.DS_Store
-Thumbs.db
-
-# portable package is built, not committed
 /dist/
+/node_modules/
 
+# trạng thái và góp ý của máy đang chạy
+/admin-state.json
+/admin-data/
+/.shots/
 
-# local screenshots from the audit
+# khoá
+/secrets.txt
+/.env
+
+# log
+*.log
+
+# ảnh chụp khi kiểm tra
 /shots/
-/live*.log
-/bb.log
-/bc.log
-
-
-/bd.log
-
-
-/be.log
-/bf.log
-/bg.log
-/t3.log
-/t4.log
-/test*.log
-Cargo.lock.bak
-
-
-/bi.log
-/bj.log
-/bk.log
-/bl.log
-/bo.log
-/tm.log
-/tn.log
-
-
-/probe*
-
-
-/sm*.txt
-/agent_reviews.json
-
-
-# screenshots from local audits
 /docs/shots/
 
+# rác của công cụ
+probe*
+*.pdb
+*.o
+*.rlib
 
-/docs-backup/
-
+# hệ điều hành
+Thumbs.db
+.DS_Store
+desktop.ini

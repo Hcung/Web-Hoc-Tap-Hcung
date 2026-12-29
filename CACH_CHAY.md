@@ -5,35 +5,40 @@ Mô hình gồm hai phần tách rời:
 ```
 GitHub Pages                     Máy ở nhà
 ─────────────                    ──────────
-index.html  ─── gọi API ───────►  exam-server.exe
-app.css                           data/exam.db
-app.js                            data/*.json
-config.js  (địa chỉ server)
+docs/index.html                  server.js
+docs/app.js       ← độc lập →    admin/
+docs/data/*.js                   admin-data/feedback/
 ```
 
-GitHub Pages chỉ phục vụ tệp tĩnh. Nó không chạy được chương trình, không giữ được điểm,
-không chấm được bài. Toàn bộ việc đó nằm ở máy bạn.
+GitHub Pages phục vụ tệp tĩnh. Nó không chạy được chương trình, nhưng web học tập cũng
+không cần chương trình: mọi câu hỏi nằm trong `docs/data/*.js`, việc chấm điểm chạy trong
+trình duyệt, điểm lưu trong `localStorage`.
+
+Máy ở nhà chỉ làm bốn việc mà trình duyệt không làm được: nhận góp ý, bật bảo trì, xuất dữ
+liệu, chạy kiểm tra.
+
+**Hệ quả quan trọng:** tắt máy ở nhà thì học sinh **không** bị ảnh hưởng.
 
 ---
 
-## 1. Chạy server ở nhà
+## 1. Chạy trên máy
 
 ```
 run.bat
 ```
 
-Mở http://localhost:8787 để dùng ngay trên máy mình. Phần này không liên quan GitHub.
+Mở http://localhost:8787 để xem web, http://localhost:8787/admin để quản lý.
 
-Lần chạy đầu in ra **mật khẩu admin một lần**. Chép lại.
+Không cần cài gì ngoài Node 22+.
 
 ---
 
-## 2. Đưa trang lên GitHub Pages
+## 2. Đưa web lên GitHub
 
-### Bật Pages
+### Lần đầu
 
-Trên GitHub: **Settings → Pages → Source: Deploy from a branch → Branch: `main`,
-folder: `/docs` → Save**.
+Trên GitHub: **Settings → Pages → Source: Deploy from a branch → Branch `main`, folder
+`/docs` → Save**.
 
 Sau khoảng một phút, trang có địa chỉ:
 
@@ -41,24 +46,25 @@ Sau khoảng một phút, trang có địa chỉ:
 https://hcung.github.io/Web-Hoc-Tap-Hcung/
 ```
 
-### Trỏ trang về server ở nhà
+### Các lần sau
 
-Mở `docs/config.js` trên GitHub (nút bút chì), sửa một dòng:
-
-```js
-window.HCUNG_API = 'https://dia-chi-server-cua-ban';
+```
+run.bat push
 ```
 
-Commit. Pages tự cập nhật sau khoảng một phút.
+Hoặc bằng tay: `git add docs && git commit -m "update" && git push`.
 
-Để trống `''` thì trang gọi API cùng tên miền — chỉ đúng khi bạn mở web từ chính server,
-không đúng trên Pages.
+Chỉ thư mục `docs/` được đẩy. `admin/`, `server.js`, `admin-data/` nằm lại trên máy.
 
 ---
 
-## 3. Làm sao để máy ở nhà có địa chỉ công khai
+## 3. Thông báo và bảo trì trên bản công khai
 
-Ba cách, chọn một. Cách 1 dễ nhất.
+Mặc định bản trên GitHub chạy hoàn toàn tĩnh: không gọi đi đâu, không cần máy ở nhà. Đó là
+cấu hình đúng cho học sinh.
+
+Muốn bản công khai hiện thông báo hoặc màn hình bảo trì do mình viết, phải cho nó biết địa
+chỉ của máy ở nhà. Ba cách, chọn một:
 
 ### Cách 1 — Cloudflare Tunnel (không mở cổng, không cần IP tĩnh)
 
@@ -66,76 +72,106 @@ Ba cách, chọn một. Cách 1 dễ nhất.
 cloudflared tunnel --url http://localhost:8787
 ```
 
-Lệnh in ra một địa chỉ dạng `https://abc-xyz.trycloudflare.com`. Dán địa chỉ đó vào
-`docs/config.js`. Miễn phí, không cần mở cổng router, không lộ IP nhà.
+Lệnh in ra địa chỉ dạng `https://abc-xyz.trycloudflare.com`. Điền vào `docs/config.js`:
+
+```js
+window.HCUNG_ADMIN = 'https://abc-xyz.trycloudflare.com';
+```
 
 Địa chỉ tạm này đổi mỗi lần chạy. Muốn cố định thì tạo tunnel có tên trong tài khoản
 Cloudflare và gán một tên miền con.
 
 ### Cách 2 — mở cổng router + DDNS
 
-Mở cổng 8787 trên router, trỏ về máy chạy server. Dùng một dịch vụ DDNS (No-IP,
-DuckDNS) để có tên miền trỏ về IP nhà. Địa chỉ điền vào `config.js`:
+Mở cổng 8787 trên router, trỏ về máy chạy `server.js`. Dùng No-IP hoặc DuckDNS để có tên
+miền trỏ về IP nhà.
 
-```js
-window.HCUNG_API = 'http://ten-mien-ddns-cua-ban:8787';
-```
+Lưu ý: `http://` trên một trang `https://` sẽ bị trình duyệt chặn (mixed content). Cần
+HTTPS thì phải có chứng chỉ — tức là quay lại cách 1.
 
-Lưu ý: dùng `http://` trên một trang `https://` sẽ bị trình duyệt chặn (mixed content).
-Cần HTTPS thì phải có chứng chỉ, tức là quay lại cách 1 hoặc dùng một reverse proxy có
-HTTPS.
+### Cách 3 — không cần
 
-### Cách 3 — chỉ dùng trong mạng nhà
-
-Không cần địa chỉ công khai. Mở thẳng `http://192.168.x.y:8787` từ máy khác trong nhà.
-Trang trên GitHub sẽ không dùng được, nhưng bản chạy từ server thì đầy đủ.
+Bỏ trống `docs/config.js`. Web chạy đầy đủ, chỉ không có thông báo và bảo trì. Học sinh
+vẫn học, vẫn làm đề, vẫn có điểm và bảng vinh danh.
 
 ---
 
-## 4. Khi tắt server
+## 4. Ba trạng thái
 
-Đây là hành vi đã thiết kế, không phải lỗi:
-
-| Trạng thái | Người xem thấy gì |
+| Tình huống | Học sinh thấy |
 |---|---|
-| Server chạy | Web đầy đủ |
-| Server tắt | Màn hình "Server đang tắt", tự thử lại mỗi 20 giây |
-| Bảo trì bật trong admin | Màn hình với tiêu đề và nội dung bạn viết |
+| Bình thường | web đầy đủ, **kể cả khi máy ở nhà tắt** |
+| Bảo trì bật trong admin | màn hình bảo trì với đúng nội dung mình viết |
+| `config.js` trống | không có dải thông báo, mọi thứ khác bình thường |
 
-Khác biệt giữa hai trường hợp cuối: tắt server là **mất kết nối** nên trang không biết
-bạn muốn nói gì; bật bảo trì là **server còn sống** nên nó đọc được nội dung bạn đặt
-trong Quản trị → Hệ thống.
-
-Muốn web công khai hiện đúng thông báo của mình thay vì "Server đang tắt": giữ server
-chạy và bật chế độ bảo trì.
+Khác biệt cần nhớ: bảo trì là do **mình chủ động bật** và nội dung do **mình viết**. Tắt máy
+không làm web hỏng, vì web không phụ thuộc máy.
 
 ---
 
-## 5. Cập nhật trang trên GitHub sau khi sửa giao diện
+## 5. Góp ý của học sinh
 
-```
-python study-and-docs/build_pages.py
-git add docs
-git commit -m "update pages"
-git push
-```
+Học sinh gửi từ tab **Góp ý**. Hai đường:
 
-`build_pages.py` chép `web/` sang `docs/`, thêm `config.js` và giữ nguyên địa chỉ server
-bạn đã điền — nhưng nếu bạn sửa `config.js` trực tiếp trên GitHub thì lần build sau sẽ ghi
-đè. Sửa trong `build_pages.py` (biến `CONFIG`) rồi build lại thì bền hơn.
+| Tình huống | Chuyện gì xảy ra |
+|---|---|
+| `config.js` có địa chỉ, máy chạy | gửi thẳng, lưu vào `admin-data/feedback/` |
+| `config.js` trống, hoặc máy tắt | lưu vào máy học sinh; em ấy bấm "Sao chép nội dung" và gửi qua Zalo |
+
+Không có bước nào giả vờ đã gửi. Màn hình nói rõ là chưa tới được.
+
+Đọc góp ý: admin → tab **Góp ý**. Ảnh hiện thẳng, bấm vào mở bản đầy đủ. Muốn mở thư mục
+thì vào tab **Công cụ** → "Mở thư mục góp ý".
+
+Mỗi báo cáo gồm một tệp `.json` và các ảnh cùng tiền tố. Chép cả cặp ra ngoài là gửi được
+cho người khác, không cần mở gì.
 
 ---
 
-## 6. Sao lưu
+## 6. Cập nhật giao diện
 
-Toàn bộ dữ liệu người dùng nằm trong một tệp:
+1. Sửa tệp trong `exam-server/docs/`
+2. `run.bat` để xem thử trên máy
+3. `run.bat push` để đẩy lên GitHub
+
+Không có bước build. Sửa tệp là thấy ngay sau khi tải lại trang.
+
+---
+
+## 7. Cập nhật dữ liệu
+
+Sửa `exam-server/data/*.json`, rồi:
 
 ```
-data/exam.db
+run.bat export
 ```
 
-Chép tệp đó là sao lưu xong. Muốn chuyển sang máy khác: chép cả thư mục, gồm
-`exam-server.exe`, `data/`, `web/`, `secrets.txt`.
+Lệnh này chạy `../study-and-docs/export_data_js.py`, sinh lại `docs/data/*.js`. Sau đó
+`run.bat push`.
 
-`secrets.txt` chứa khoá Gemini. **Không** đưa tệp này lên GitHub — nó đã nằm trong
-`.gitignore`.
+Hoặc bấm **Xuất lại** trong admin → tab **Dữ liệu**.
+
+---
+
+## 8. Sao lưu
+
+Ba thứ cần giữ:
+
+| Đường dẫn | Chứa gì |
+|---|---|
+| `admin-data/feedback/` | góp ý của học sinh |
+| `admin-state.json` | thông báo và trạng thái bảo trì |
+| `data/*.json` | nguồn câu hỏi, đề, từ vựng |
+
+Điểm của học sinh **không** nằm trên máy này — nó ở `localStorage` trên máy từng em. Đó là
+cái giá của việc không có tài khoản: không thu thập dữ liệu, nhưng cũng không sao lưu hộ
+được. Xoá dữ liệu trình duyệt là mất điểm.
+
+---
+
+## 9. Chuyển sang máy khác
+
+Chép nguyên thư mục `exam-server/`, gồm `server.js`, `docs/`, `admin/`, `data/`. Chạy
+`run.bat`. Không cần cài lại gì.
+
+`secrets.txt` chứa khoá Gemini — không đưa lên GitHub, nó đã nằm trong `.gitignore`.

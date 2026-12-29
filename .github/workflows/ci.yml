@@ -1,38 +1,71 @@
-name: build
+name: check
+
+# Kiểm tra cú pháp JS và chạy bộ test chấm điểm mỗi lần đẩy.
+# Không build gì: web là tệp tĩnh, GitHub Pages tự phục vụ docs/.
 
 on:
   push:
     branches: [main]
+    paths:
+      - 'docs/**'
+      - 'admin/**'
+      - 'server.js'
+      - '.github/workflows/**'
   pull_request:
+    paths:
+      - 'docs/**'
+      - 'admin/**'
+      - 'server.js'
   workflow_dispatch:
 
 jobs:
-  test:
-    runs-on: windows-latest
+  syntax:
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
-      - name: Cache cargo
-        uses: actions/cache@v4
+      - uses: actions/setup-node@v4
         with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            target
-          key: ${{ runner.os }}-cargo-${{ hashFiles('Cargo.lock') }}
+          node-version: '22'
 
-      - name: Toolchain
-        run: rustup show
+      - name: Kiểm tra cú pháp
+        run: |
+          set -e
+          for f in server.js admin/admin.js docs/app.js docs/core.js \
+                   docs/data.js docs/status.js docs/feedback.js; do
+            echo "check $f"
+            node --check "$f"
+          done
 
-      - name: Test
-        run: cargo test --release --verbose
+      - name: Dữ liệu phải có mặt
+        run: |
+          set -e
+          for f in docs/data/bank.js docs/data/exam-index.js \
+                   docs/data/vocab.js docs/data/grammar.js; do
+            test -s "$f" || { echo "THIẾU $f"; exit 1; }
+          done
+          echo "đủ 4 tệp dữ liệu"
 
-      - name: Build
-        run: cargo build --release
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
 
-      - name: Upload binary
-        uses: actions/upload-artifact@v4
+      - uses: actions/setup-node@v4
         with:
-          name: exam-server-windows
-          path: target/release/exam-server.exe
-          if-no-files-found: error
+          node-version: '22'
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      # Bộ test nằm ngoài repo (study-and-docs/tests). Nếu không có thì bỏ qua,
+      # không làm đỏ CI vì thiếu một thư mục không thuộc repo này.
+      - name: Bộ test chấm điểm (nếu có)
+        run: |
+          if [ -d ../study-and-docs/tests ]; then
+            python ../study-and-docs/tests/test_core.py
+            python ../study-and-docs/tests/test_shuffle.py
+          else
+            echo "không thấy study-and-docs/tests — bỏ qua"
+          fi
