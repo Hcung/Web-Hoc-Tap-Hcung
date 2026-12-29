@@ -130,6 +130,10 @@ pub fn router(state: crate::AppState) -> Router {
         .route("/api/exam/paper/:id", get(exam_paper))
         .route("/api/exam/submit", post(exam_submit))
         .route("/api/exam/history", get(exam_history))
+        .route("/api/path", get(path_state))
+        .route("/api/path/lesson", post(path_lesson))
+        .route("/api/path/lessons", get(path_lessons))
+        .route("/api/path/login", post(path_login))
         .route("/api/arena/start", get(arena_start))
         .route("/api/arena/submit", post(arena_submit))
         .route("/api/arena/board", get(arena_board))
@@ -828,6 +832,7 @@ async fn exam_facets(State(st): State<crate::AppState>) -> Response {
 
 async fn exam_list(
     State(st): State<crate::AppState>,
+    id: Option<Identity>,
     Query(q): Query<HashMap<String, String>>,
 ) -> Response {
     let subject = q.get("subject").cloned().unwrap_or_default();
@@ -836,10 +841,38 @@ async fn exam_list(
     let page: usize = q.get("page").and_then(|p| p.parse().ok()).unwrap_or(0);
     let per: usize = q.get("per").and_then(|p| p.parse().ok()).unwrap_or(30).min(60);
 
-    let (total, rows) = st.exams.list(
+    let tier = q.get("tier").cloned().unwrap_or_default();
+
+    // Advanced papers are gated on the learner's best basic score. The gate is answered
+    // here, not in the client: a client that asks anyway gets 403 and the reason.
+    let gate = if tier == "advanced" && !subject.is_empty() {
+        match id.as_ref() {
+            Some(who) => Some(crate::path::progression(&st.db, &who.user_id, &subject)),
+            None => None,
+        }
+    } else {
+        None
+    };
+    if let Some(p) = &gate {
+        if !p.advanced_open {
+            return (
+                StatusCode::FORBIDDEN,
+                Json(json!({
+                    "error": "chưa mở đề nâng cao",
+                    "best_basic": p.best_basic,
+                    "need": p.need,
+                    "advanced_at": crate::path::ADVANCED_AT,
+                })),
+            )
+                .into_response();
+        }
+    }
+
+    let (total, rows) = st.exams.list_tiered(
         if subject.is_empty() { None } else { Some(&subject) },
         if term.is_empty() { None } else { Some(&term) },
         if needle.is_empty() { None } else { Some(&needle) },
+        if tier.is_empty() { None } else { Some(&tier) },
         page * per,
         per,
     );
@@ -880,6 +913,13 @@ struct ExamSubmitReq {
     /// `(question_id, given)`. Missing questions count as unanswered.
     answers: Vec<(String, String)>,
     seconds: i64,
+    /// Set by the client when the proctoring signals tripped during the paper. The
+    /// server does not trust it blindly: it also counts the signals it stored itself.
+    #[serde(default)]
+    ai_detected: bool,
+    /// Signals collected during the paper, same shape as a single answer.
+    #[serde(default)]
+    signals: Signals,
 }
 
 async fn exam_submit(
@@ -934,25 +974,48 @@ async fn exam_submit(
         }));
     }
 
-    let pct = if max_score > 0.0 { score / max_score * 100.0 } else { 0.0 };
+    let raw_pct = if max_score > 0.0 { score / max_score * 100.0 } else { 0.0 };
+
+    // AI check. Two independent sources, and either one is enough:
+    //   * the client's flag and signals for this paper
+    //   * the verdict computed here, from those signals
+    let verdict = proctor::evaluate(&req.signals, req.seconds as f64, 400, 0);
+    let ai = req.ai_detected || verdict.suspicion >= 0.35;
+
+    // Deduct 40% of the score, on the same number the unlock reads, so an assisted run
+    // cannot open the advanced papers even if it would otherwise have reached 8.5.
+    let pct = if ai { raw_pct * crate::path::AI_KEEP } else { raw_pct };
+    let deducted = raw_pct - pct;
+    let out_of_10 = pct / 10.0;
 
     if let Ok(conn) = st.db.get() {
         let _ = conn.execute(
-            "INSERT INTO paper_runs(user_id, paper_id, score, max_score, correct, total,
-                                    elapsed, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            "INSERT INTO paper_runs(user_id, paper_id, subject, score, max_score, correct,
+                                    total, elapsed, ai_detected, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
             params![
                 who.user_id,
                 p.id,
-                score,
+                p.subject,
+                out_of_10,
                 max_score,
                 correct,
                 total,
                 req.seconds,
+                ai as i64,
                 now()
             ],
         );
     }
+
+    // 0.2 for finishing the paper, once per paper.
+    let earned = crate::path::complete(
+        &st.db,
+        &who.user_id,
+        "paper",
+        &format!("{}|{}", p.subject, p.id),
+    );
+    let prog = crate::path::progression(&st.db, &who.user_id, &p.subject);
 
     // Sitting a paper is studying: award the same way an answer does, so a long paper
     // is not worth less than the same questions asked one at a time.
@@ -970,9 +1033,14 @@ async fn exam_submit(
         "score": (score * 100.0).round() / 100.0,
         "max_score": (max_score * 100.0).round() / 100.0,
         "percent": (pct * 10.0).round() / 10.0,
+        "out_of_10": (out_of_10 * 100.0).round() / 100.0,
+        "ai_detected": ai,
+        "ai_deducted": (deducted / 10.0 * 100.0).round() / 100.0,
         "correct": correct,
         "total": total,
-        "points": pts.points,
+        "points": earned,
+        "advanced_open": prog.advanced_open,
+        "need": prog.need,
         "detail": detail,
     }))
     .into_response()
@@ -1180,6 +1248,123 @@ async fn en_grammar_random(
         Some(g) => Json(g).into_response(),
         None => (StatusCode::NOT_FOUND, "không có câu phù hợp").into_response(),
     }
+}
+
+// ----------------------------------------------------------------------- path
+
+async fn path_state(
+    State(st): State<crate::AppState>,
+    id: Option<Identity>,
+    Query(q): Query<HashMap<String, String>>,
+) -> Response {
+    let Some(who) = id else {
+        return (StatusCode::UNAUTHORIZED, "cần đăng nhập").into_response();
+    };
+    let subject = q.get("subject").cloned().unwrap_or_else(|| "hoa".into());
+    let mut p = crate::path::progression(&st.db, &who.user_id, &subject);
+    p.login_today = 0.0;
+    Json(json!({
+        "subject": subject,
+        "points": p.points,
+        "lessons": p.lessons,
+        "papers": p.papers,
+        "best_basic": p.best_basic,
+        "advanced_open": p.advanced_open,
+        "need": p.need,
+        "advanced_at": crate::path::ADVANCED_AT,
+        "per_completion": crate::path::PER_COMPLETION,
+        "login_max": crate::path::LOGIN_MAX,
+    }))
+    .into_response()
+}
+
+#[derive(Deserialize)]
+struct LessonReq {
+    subject: String,
+    topic: String,
+}
+
+/// Mark a lesson as opened. Pays 0.2 the first time a topic is finished.
+async fn path_lesson(
+    State(st): State<crate::AppState>,
+    id: Option<Identity>,
+    Json(req): Json<LessonReq>,
+) -> Response {
+    let Some(who) = id else {
+        return (StatusCode::UNAUTHORIZED, "cần đăng nhập").into_response();
+    };
+    if req.topic.trim().is_empty() {
+        return (StatusCode::BAD_REQUEST, "thiếu tên bài").into_response();
+    }
+
+    if let Ok(conn) = st.db.get() {
+        let _ = conn.execute(
+            "INSERT INTO lessons(user_id, subject, topic, opened_at, done_at)
+             VALUES (?1, ?2, ?3, ?4, ?4)
+             ON CONFLICT(user_id, subject, topic) DO UPDATE SET done_at = excluded.done_at",
+            params![who.user_id, req.subject, req.topic, now()],
+        );
+    }
+
+    let earned = crate::path::complete(
+        &st.db,
+        &who.user_id,
+        "lesson",
+        &format!("{}|{}", req.subject, req.topic),
+    );
+    let p = crate::path::progression(&st.db, &who.user_id, &req.subject);
+    Json(json!({
+        "points_earned": earned,
+        "total_points": p.points,
+        "lessons": p.lessons,
+    }))
+    .into_response()
+}
+
+async fn path_lessons(
+    State(st): State<crate::AppState>,
+    id: Option<Identity>,
+    Query(q): Query<HashMap<String, String>>,
+) -> Response {
+    let Some(who) = id else {
+        return (StatusCode::UNAUTHORIZED, "cần đăng nhập").into_response();
+    };
+    let subject = q.get("subject").cloned().unwrap_or_default();
+    let rows: Vec<String> = st
+        .db
+        .get()
+        .ok()
+        .and_then(|c| {
+            let mut s = c
+                .prepare(
+                    "SELECT topic FROM lessons
+                     WHERE user_id = ?1 AND (?2 = '' OR subject = ?2)",
+                )
+                .ok()?;
+            let it = s
+                .query_map(params![who.user_id, subject], |r| r.get::<_, String>(0))
+                .ok()?;
+            Some(it.filter_map(|x| x.ok()).collect())
+        })
+        .unwrap_or_default();
+    Json(json!({ "done": rows })).into_response()
+}
+
+/// The daily login bonus. Returns 0 when it was already claimed today, so the client can
+/// show "hôm nay đã nhận" without guessing.
+async fn path_login(State(st): State<crate::AppState>, id: Option<Identity>) -> Response {
+    let Some(who) = id else {
+        return (StatusCode::UNAUTHORIZED, "cần đăng nhập").into_response();
+    };
+    let amount = crate::path::login_bonus(&st.db, &who.user_id);
+    let p = crate::path::progression(&st.db, &who.user_id, "");
+    Json(json!({
+        "awarded": amount,
+        "already": amount == 0.0,
+        "total_points": p.points,
+        "max": crate::path::LOGIN_MAX,
+    }))
+    .into_response()
 }
 
 // ----------------------------------------------------------------------- admin

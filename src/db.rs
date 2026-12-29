@@ -106,11 +106,14 @@ fn migrate(pool: &DbPool) -> anyhow::Result<()> {
 
         -- Point ledger. Every award is written here so the leaderboard is auditable
         -- and a suspicious burst can be traced to the event that produced it.
+        -- `points` is REAL because a completion is worth 0.2. SQLite would have stored a
+        -- fractional value in an INTEGER-affinity column anyway (measured), but declaring
+        -- REAL stops anyone "correcting" it back and rounding the ledger to zero.
         CREATE TABLE IF NOT EXISTS point_events (
             id          INTEGER PRIMARY KEY AUTOINCREMENT,
             user_id     TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
             kind        TEXT NOT NULL,
-            points      INTEGER NOT NULL,
+            points      REAL NOT NULL,
             note        TEXT,
             created_at  TEXT NOT NULL
         );
@@ -174,18 +177,40 @@ fn migrate(pool: &DbPool) -> anyhow::Result<()> {
         CREATE INDEX IF NOT EXISTS idx_sprints_score ON sprints(score DESC);
 
         -- Papers a user has sat, so score history survives a reload.
+        -- `subject` and `ai_detected` are denormalised on purpose: the unlock query runs on
+        -- every paper list request and must not join back to a paper table that lives in
+        -- memory rather than in SQLite.
         CREATE TABLE IF NOT EXISTS paper_runs (
             id          INTEGER PRIMARY KEY AUTOINCREMENT,
             user_id     TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
             paper_id    TEXT NOT NULL,
+            subject     TEXT NOT NULL DEFAULT '',
             score       REAL NOT NULL,
             max_score   REAL NOT NULL,
             correct     INTEGER NOT NULL,
             total       INTEGER NOT NULL,
             elapsed     INTEGER NOT NULL,
+            ai_detected INTEGER NOT NULL DEFAULT 0,
             created_at  TEXT NOT NULL
         );
         CREATE INDEX IF NOT EXISTS idx_paper_runs_user ON paper_runs(user_id, created_at);
+        CREATE INDEX IF NOT EXISTS idx_paper_runs_subject ON paper_runs(user_id, subject);
+
+        -- basic / advanced, written from data/exam.json at build time.
+        CREATE TABLE IF NOT EXISTS paper_tiers (
+            paper_id TEXT PRIMARY KEY,
+            tier     TEXT NOT NULL
+        );
+
+        -- One row per lesson a learner has opened. `topic` is the bank's chapter string.
+        CREATE TABLE IF NOT EXISTS lessons (
+            user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            subject    TEXT NOT NULL,
+            topic      TEXT NOT NULL,
+            opened_at  TEXT NOT NULL,
+            done_at    TEXT,
+            PRIMARY KEY (user_id, subject, topic)
+        );
 
         INSERT OR IGNORE INTO settings(key, value) VALUES
             ('maintenance', '0'),

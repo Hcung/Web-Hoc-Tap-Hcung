@@ -20,6 +20,7 @@ mod english;
 mod exams;
 mod gemini;
 mod mastery;
+mod path;
 mod proctor;
 mod rules;
 mod state;
@@ -89,6 +90,7 @@ async fn main() -> anyhow::Result<()> {
 
     seed_admin(&app_state);
     seed_events(&app_state);
+    seed_tiers(&app_state);
 
     let index = static_dir.join("index.html");
     let serve = ServeDir::new(&static_dir).not_found_service(ServeFile::new(&index));
@@ -168,6 +170,39 @@ fn seed_admin(st: &AppState) {
         tracing::warn!("admin mới — đăng nhập: admin / {pw}");
         tracing::warn!("đổi mật khẩu này ngay sau lần đăng nhập đầu tiên");
     }
+}
+
+/// Copy each paper's tier into SQLite, once.
+///
+/// The unlock check is a SQL query because it runs for every paper-list request; the tier
+/// itself lives in `exam.json`, which is loaded into memory. Seeding bridges the two
+/// without making the exam corpus depend on the database.
+fn seed_tiers(st: &AppState) {
+    let Ok(conn) = st.db.get() else { return };
+    let existing: i64 = conn
+        .query_row("SELECT COUNT(*) FROM paper_tiers", [], |r| r.get(0))
+        .unwrap_or(0);
+    if existing >= st.exams.len() as i64 {
+        return;
+    }
+
+    let mut written = 0usize;
+    for i in 0..st.exams.len() {
+        // `list` is the only public iteration; it returns metadata, which carries the tier
+        if let Some(meta) = st.exams.meta_at(i) {
+            if conn
+                .execute(
+                    "INSERT INTO paper_tiers(paper_id, tier) VALUES (?1, ?2)
+                     ON CONFLICT(paper_id) DO UPDATE SET tier = excluded.tier",
+                    rusqlite::params![meta.0, meta.1],
+                )
+                .is_ok()
+            {
+                written += 1;
+            }
+        }
+    }
+    tracing::info!("seed {written} paper tiers");
 }
 
 /// The brief asks for 1–2 events every day. A brand-new database has none, so the

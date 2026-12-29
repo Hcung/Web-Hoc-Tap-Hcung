@@ -139,15 +139,6 @@ fn const_term(expr: &str) -> Option<f64> {
     }
 }
 
-/// Lowercase copy of the stem, for keyword matching.
-///
-/// Vietnamese in the bank is written sentence-style, so a question about an asymptote
-/// begins "Tiệm cận đứng ..." with a capital. Comparing against a lowercase keyword
-/// without folding case made every such question miss.
-fn lower(s: &str) -> String {
-    s.to_lowercase()
-}
-
 fn squeeze(s: &str) -> String {
     s.chars()
         .filter(|c| !matches!(c, ' ' | '$' | '\\' | '(' | ')' | '{' | '}' | ';' | ','))
@@ -168,7 +159,10 @@ fn answer_contains(option: &str, value: f64, axis: Option<char>) -> bool {
 
 /// y = (ax+b)/(cx+d): TCN y = a/c, TCĐ x = -d/c.
 fn asymptote(stem: &str, options: &HashMap<String, String>, answer: &str) -> Option<String> {
-    let low = lower(stem);
+    // Fold case once: real stems begin "Tiệm cận đứng ..." with a capital, and the earlier
+    // version compared against lowercase "tiệm cận", so every sentence-initial question
+    // silently fell through to the stored prose.
+    let low = stem.to_lowercase();
     if !low.contains("tiệm cận") {
         return None;
     }
@@ -235,8 +229,7 @@ fn triples(stem: &str) -> Vec<(f64, f64, f64)> {
 
 /// Midpoint of A and B.
 fn midpoint(stem: &str, options: &HashMap<String, String>, answer: &str) -> Option<String> {
-    let low = lower(stem);
-    if !(low.contains("trung điểm") && low.contains("oxyz")) {
+    if !(stem.contains("trung điểm") && stem.contains("Oxyz")) {
         return None;
     }
     let t = triples(stem);
@@ -258,8 +251,7 @@ fn midpoint(stem: &str, options: &HashMap<String, String>, answer: &str) -> Opti
 
 /// |AB| = √((x₂−x₁)² + (y₂−y₁)² + (z₂−z₁)²)
 fn distance(stem: &str, options: &HashMap<String, String>, answer: &str) -> Option<String> {
-    let low = lower(stem);
-    if !(low.contains("độ dài") && low.contains("oxyz")) {
+    if !(stem.contains("độ dài") && stem.contains("Oxyz")) {
         return None;
     }
     let t = triples(stem);
@@ -282,8 +274,7 @@ fn distance(stem: &str, options: &HashMap<String, String>, answer: &str) -> Opti
 /// Q = m·c·Δt. Only when the stem states mass in kg, c, and two temperatures, and the
 /// answer is a Joule value that the arithmetic actually produces.
 fn heat(stem: &str, options: &HashMap<String, String>, answer: &str) -> Option<String> {
-    let low = lower(stem);
-    if !(low.contains("nhiệt lượng") && low.contains("j")) {
+    if !(stem.contains("nhiệt lượng") && stem.contains("J")) {
         return None;
     }
     let opt = options.get(answer)?;

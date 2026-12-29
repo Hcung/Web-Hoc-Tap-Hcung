@@ -64,6 +64,8 @@ pub struct PaperMeta {
     pub topic: String,
     /// Teacher or centre that produced the paper, empty when unknown.
     pub author: String,
+    /// `basic` or `advanced`.
+    pub tier: String,
     pub count: usize,
     /// Sum of the per-type weights, so the client can show "tối đa N điểm".
     pub max_score: f64,
@@ -77,6 +79,7 @@ pub struct Paper {
     pub term: String,
     pub topic: String,
     pub author: String,
+    pub tier: String,
     pub questions: Vec<PaperQuestion>,
     pub keys: HashMap<String, AnswerKey>,
 }
@@ -90,6 +93,7 @@ impl Paper {
             term: self.term.clone(),
             topic: self.topic.clone(),
             author: self.author.clone(),
+            tier: self.tier.clone(),
             count: self.questions.len(),
             max_score: self
                 .questions
@@ -130,6 +134,10 @@ impl Default for Exams {
     }
 }
 
+fn basic_tier() -> String {
+    "basic".to_string()
+}
+
 #[derive(serde::Deserialize)]
 struct RawPaper {
     id: String,
@@ -140,6 +148,8 @@ struct RawPaper {
     topic: String,
     #[serde(default)]
     author: String,
+    #[serde(default = "basic_tier")]
+    tier: String,
     questions: Vec<RawQuestion>,
 }
 
@@ -196,6 +206,7 @@ impl Exams {
                 term: r.term.clone(),
                 topic: r.topic,
                 author: r.author,
+                tier: r.tier,
                 questions,
                 keys,
             };
@@ -229,6 +240,23 @@ impl Exams {
         offset: usize,
         per: usize,
     ) -> (usize, Vec<PaperMeta>) {
+        self.list_tiered(subject, term, q, None, offset, per)
+    }
+
+    /// Same as `list`, plus a tier filter applied **before** paging.
+    ///
+    /// Filtering after paging produces an empty page whenever the first `per` papers all
+    /// belong to the other tier — which is the normal case here, since `hoa` alone has 119
+    /// advanced and 88 basic.
+    pub fn list_tiered(
+        &self,
+        subject: Option<&str>,
+        term: Option<&str>,
+        q: Option<&str>,
+        tier: Option<&str>,
+        offset: usize,
+        per: usize,
+    ) -> (usize, Vec<PaperMeta>) {
         let needle = q.map(|s| s.trim().to_lowercase()).filter(|s| !s.is_empty());
 
         let filtered: Vec<&Paper> = self
@@ -236,6 +264,7 @@ impl Exams {
             .iter()
             .filter(|p| subject.map(|s| s.is_empty() || p.subject == s).unwrap_or(true))
             .filter(|p| term.map(|s| s.is_empty() || p.term == s).unwrap_or(true))
+            .filter(|p| tier.map(|t| t.is_empty() || p.tier == t).unwrap_or(true))
             .filter(|p| {
                 needle
                     .as_ref()
@@ -255,6 +284,16 @@ impl Exams {
             .map(|p| p.meta(&p.id))
             .collect();
         (total, rows)
+    }
+
+    /// `(paper_id, tier)` at index `i`, for the startup seed. Returns `None` past the end.
+    ///
+    /// This exists instead of exposing `papers` so the only way to read the corpus stays
+    /// through the same accessors the handlers use.
+    pub fn meta_at(&self, i: usize) -> Option<(String, String)> {
+        self.papers
+            .get(i)
+            .map(|p| (p.id.clone(), p.tier.clone()))
     }
 
     pub fn paper(&self, id: &str) -> Option<&Paper> {
@@ -326,6 +365,7 @@ mod tests {
             term: "hk2".into(),
             topic: "Chương 5".into(),
             author: "Thầy A".into(),
+            tier: "basic".into(),
             questions: vec![
                 PaperQuestion {
                     id: "q1".into(),

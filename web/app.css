@@ -1292,6 +1292,83 @@ p { margin: 0; }
   white-space: pre-wrap;
 }
 
+
+/* ─────────────────────────────────────────────────────────── lộ trình ────── */
+
+.path {
+  padding: 14px 15px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  margin-bottom: 16px;
+}
+
+.path-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.path-title { font-size: 12.5px; font-weight: 600; color: var(--txt); }
+.path-points {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+
+.steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+  counter-reset: step;
+}
+@media (min-width: 700px) {
+  .steps { grid-template-columns: repeat(3, 1fr); gap: 10px; }
+}
+
+.step {
+  padding: 10px 11px;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background: var(--card);
+  display: grid;
+  gap: 2px;
+}
+.step b { font-size: 12px; font-weight: 600; }
+.step span { font-size: 11px; line-height: 1.45; color: var(--txt-3); }
+
+.step.done { border-color: color-mix(in oklab, var(--ok) 45%, var(--line)); }
+.step.done b { color: var(--ok); }
+
+.step.now { border-color: var(--accent); }
+.step.now b { color: var(--accent); }
+
+.step.locked { opacity: .55; }
+.step.locked b::after { content: ' 🔒'; }
+
+.path-bar { margin-top: 12px; }
+
+
+.path-note {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+
+/* bước đang làm: viền trái đậm, không chỉ đổi màu chữ — đọc được cả khi mù màu */
+.step.now {
+  border-color: var(--accent);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+.step.now b { color: var(--txt); }
+
+.step.done b { color: var(--ok); }
+.step.locked b::after { content: ' \1F512'; font-size: 10px; }
+
 /* ─────────────────────────────────────────────────────── motion off ───────── */
 
 @media (prefers-reduced-motion: reduce) {

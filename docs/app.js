@@ -46,6 +46,7 @@ const S = {
   // exam papers
   examSubject: '',
   examOnlyTerm: '',
+  examTier: '',
   examTerm: '',
   examQuery: '',
   paper: null,
@@ -342,6 +343,9 @@ async function boot() {
   paintAnnouncements();
   await loadSummary();
 
+  // Thưởng đăng nhập: một lần mỗi ngày, server quyết định số tiền.
+  if (typeof claimLogin === 'function' && S.me?.signed_in) claimLogin();
+
   // Honour the deep link. `#papers` must open the papers view on first paint, not render
   // home and then rewrite the hash — that would make every shared link land on home.
   const fromHash = (location.hash || '').replace(/^#/, '');
@@ -493,6 +497,11 @@ function viewHome(root) {
   const left = el('div');
   const right = el('div', 'grid');
 
+  // Lộ trình: người mới cần thấy thứ tự trước khi thấy danh sách môn.
+  if (typeof renderPath === 'function') {
+    renderPath(root, S.subject);
+  }
+
   const cardS = el('section', 'card');
   cardS.appendChild(el('div', 'card-h', '<h3>Chọn môn</h3>'));
   const grid = el('div', 'subj-grid');
@@ -517,8 +526,13 @@ function viewHome(root) {
       S.topic = '';
       $$('.subj', grid).forEach((n) => n.classList.remove('on'));
       b.classList.add('on');
+      if (typeof renderPath === 'function') {
+        const old = document.getElementById('path-card');
+        if (old) old.remove();
+      }
       loadTopics();
       loadQuestion();
+      if (typeof renderPath === 'function') renderPath(root, sub.id);
     });
     grid.appendChild(b);
   });
@@ -930,6 +944,15 @@ async function viewPapers(root) {
 
   bar.appendChild(subjSel);
   bar.appendChild(termSel);
+
+  // Mức đề: cơ bản mở sẵn, nâng cao chỉ hiện khi server cho phép.
+  const tierSel = el('select', 'sel');
+  tierSel.innerHTML = '<option value="">Mọi mức</option>' +
+    `<option value="basic"${S.examTier === 'basic' ? ' selected' : ''}>Cơ bản</option>` +
+    `<option value="advanced"${S.examTier === 'advanced' ? ' selected' : ''}>Nâng cao</option>`;
+  tierSel.addEventListener('change', (e) => { S.examTier = e.target.value; route('papers'); });
+  bar.appendChild(tierSel);
+
   bar.appendChild(search);
   root.appendChild(bar);
 
@@ -942,8 +965,22 @@ async function viewPapers(root) {
     if (S.examSubject) qs.set('subject', S.examSubject);
     if (S.examTerm) qs.set('term', S.examTerm);
     if (S.examQuery) qs.set('q', S.examQuery);
+    if (S.examTier) qs.set('tier', S.examTier);
     qs.set('per', '30');
-    const r = await api('/api/exam/list?' + qs.toString());
+    let r;
+    try {
+      r = await api('/api/exam/list?' + qs.toString());
+    } catch (err) {
+      // 403 from the unlock gate carries the numbers; show them rather than a bare error
+      if (String(err.message).includes('chưa mở đề nâng cao')) {
+        box.innerHTML = `<div class="empty">
+          <h3>Chưa mở đề nâng cao</h3>
+          <p>Làm một đề cơ bản đạt ${8.5}/10 để mở. Hoặc chọn mức "Cơ bản" để bắt đầu.</p>
+        </div>`;
+        return;
+      }
+      throw err;
+    }
     box.innerHTML = '';
 
     if (!r.total) {
