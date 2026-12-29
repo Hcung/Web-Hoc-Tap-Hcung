@@ -326,7 +326,11 @@ async function boot() {
   paintChrome();
   paintAnnouncements();
   await loadSummary();
-  route(S.view);
+
+  // Honour the deep link. `#papers` must open the papers view on first paint, not render
+  // home and then rewrite the hash — that would make every shared link land on home.
+  const fromHash = (location.hash || '').replace(/^#/, '');
+  route(VIEWS[fromHash] ? fromHash : 'home');
 }
 
 async function loadSummary() {
@@ -357,21 +361,33 @@ function paintChrome() {
   paintChips();
 }
 
-function route(view) {
-  S.view = view;
+const VIEWS = {
+  home: viewHome, papers: viewPapers, arena: viewArena, english: viewEnglish,
+  board: viewBoard, events: viewEvents, admin: viewAdmin,
+};
+
+/**
+ * Route, and mirror the view into the URL hash.
+ *
+ * The hash is not decoration: it makes every view linkable, survives a reload, and makes
+ * the back button work. Without it a refresh always dropped the learner back to the home
+ * view, which is the kind of small loss that makes a site feel unfinished.
+ */
+function route(view, push) {
+  S.view = VIEWS[view] ? view : 'home';
   $$('.tab').forEach((t) => {
-    const on = t.dataset.go === view;
+    const on = t.dataset.go === S.view;
     t.classList.toggle('active', on);
     t.setAttribute('aria-selected', on ? 'true' : 'false');
   });
   const v = $('#view');
   if (!v) return;
   v.innerHTML = '';
-  const fn = {
-    home: viewHome, papers: viewPapers, arena: viewArena, english: viewEnglish,
-    board: viewBoard, events: viewEvents, admin: viewAdmin,
-  }[view] || viewHome;
-  fn(v);
+  VIEWS[S.view](v);
+  if (push !== false) {
+    const want = '#' + S.view;
+    if (location.hash !== want) history.replaceState(null, '', want);
+  }
   window.scrollTo({ top: 0, behavior: 'auto' });
 }
 
@@ -379,6 +395,11 @@ $$('[data-go]').forEach((b) => b.addEventListener('click', (e) => {
   e.preventDefault();
   route(b.dataset.go);
 }));
+
+window.addEventListener('hashchange', () => {
+  const want = (location.hash || '#home').slice(1);
+  if (want !== S.view) route(want, false);
+});
 
 /* ─────────────────────────────────────────────────────── 5. home */
 
@@ -502,7 +523,7 @@ function viewHome(root) {
   qCard.id = 'q-card';
   qCard.innerHTML = '<div class="skel" style="height:180px"></div>';
   left.appendChild(qCard);
-  setTimeout(() => loadQuestion(), 0);
+  setTimeout(() => { loadTopics(); loadQuestion(); }, 0);
 
   const evCard = el('section', 'card');
   evCard.innerHTML = '<div class="card-h"><h3>Event hôm nay</h3></div>';

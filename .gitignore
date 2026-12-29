@@ -5,6 +5,10 @@
 *.exp
 *.lib
 
+# secrets: never commit
+/secrets.txt
+/dist/secrets.txt
+
 # runtime data: holds one machine's users, never commit it
 /data/exam.db
 /data/exam.db-shm
@@ -28,4 +32,11 @@ Thumbs.db
 
 # portable package is built, not committed
 /dist/
+
+
+# local screenshots from the audit
+/shots/
+/live*.log
+/bb.log
+/bc.log
 
