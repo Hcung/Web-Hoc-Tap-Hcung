@@ -1,0 +1,31 @@
+# build output
+/target/
+*.pdb
+*.ilk
+*.exp
+*.lib
+
+# runtime data: holds one machine's users, never commit it
+/data/exam.db
+/data/exam.db-shm
+/data/exam.db-wal
+/dist/data/exam.db
+/dist/data/exam.db-shm
+/dist/data/exam.db-wal
+
+# local logs
+*.log
+build*.log
+b*.log
+run*.log
+
+# editor
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
+
+# portable package is built, not committed
+/dist/
+
