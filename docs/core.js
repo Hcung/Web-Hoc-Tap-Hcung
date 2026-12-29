@@ -16,17 +16,21 @@
 */
 'use strict';
 
-const KEY = 'hcung_progress_v2';
-const DEVICE_KEY = 'hcung_device_v1';
 
 const Progress = {
   data: null,
+
+  /* Khoá lưu trữ nằm trong object: `Progress` phải chạy được cả khi tệp này bị nạp tách
+     rời. Trước đây hai hằng số ở phạm vi tệp, nên nạp riêng `Progress` là mọi lần lưu
+     đều ném lỗi và im lặng mất điểm của người học. */
+  KEY: 'hcung_progress_v2',
+  DEVICE_KEY: 'hcung_device_v1',
 
   load() {
     if (this.data) return this.data;
     let raw = null;
     try {
-      raw = JSON.parse(localStorage.getItem(KEY) || 'null');
+      raw = JSON.parse(localStorage.getItem(this.KEY) || 'null');
     } catch {
       raw = null;
     }
@@ -57,7 +61,7 @@ const Progress = {
 
   save() {
     try {
-      localStorage.setItem(KEY, JSON.stringify(this.data));
+      localStorage.setItem(this.KEY, JSON.stringify(this.data));
     } catch (e) {
       if (!this.warned) {
         this.warned = true;
@@ -67,12 +71,14 @@ const Progress = {
   },
 
   deviceId() {
-    let id = localStorage.getItem(DEVICE_KEY);
+    /* hằng số nằm trong hàm: `Progress` phải dùng được cả khi tệp này bị nạp tách rời
+       (test, hoặc một lần tách module sau này), không phụ thuộc biến top-level */
+    let id = localStorage.getItem(this.DEVICE_KEY);
     if (!id) {
       const a = new Uint8Array(8);
       crypto.getRandomValues(a);
       id = 'dev_' + Array.from(a, (b) => b.toString(36)).join('').slice(0, 14);
-      localStorage.setItem(DEVICE_KEY, id);
+      localStorage.setItem(this.DEVICE_KEY, id);
     }
     return id;
   },
@@ -224,13 +230,24 @@ const Grade = {
       .slice(0, 4);
   },
 
+  /**
+   * Chuẩn hoá câu trả lời ngắn.
+   *
+   * Bỏ ký hiệu không mang nghĩa: ≈ ± ~ và đơn vị đi kèm trong ngoặc. Đề thật viết đáp án
+   * kiểu "≈ 9,8" hoặc "9,8 (m/s)", còn học sinh gõ "9,8" — nếu không bỏ thì câu đúng bị
+   * chấm sai, và đó là lỗi tệ nhất mà một web học tập có thể mắc.
+   */
   short(s) {
     return String(s || '')
       .trim()
       .replace(/\s+/g, ' ')
+      .replace(/[≈∼~]/g, '')
+      .replace(/[±]/g, '')
+      .replace(/\([^)]*đơn vị[^)]*\)/gi, '')
       .replace(/,/g, '.')
       .toLowerCase()
-      .replace(/\.+$/, '');
+      .replace(/\.+$/, '')
+      .trim();
   },
 
   check(type, expected, given) {
