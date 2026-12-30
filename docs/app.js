@@ -3457,6 +3457,18 @@ function boot() {
       if (typeof Accounts === 'undefined' || Accounts.offline) return;
       if (!Accounts.token()) return;
       Accounts.refresh().then(() => {
+        /* Bị đá vì đăng nhập ở máy khác: màn riêng, lý do riêng. Không dùng chung màn
+           "bị khoá" — hai chuyện khác nhau, và người học cần biết mình có bị xử lý hay không. */
+        if (Accounts.kicked) {
+          /* Dùng chung màn gián hạn nhưng với `kind: 'kicked'` — nó đã có sẵn biểu tượng,
+             tiêu đề và nút "Đăng nhập lại" đúng cho trường hợp này. Viết màn mới sẽ là
+             hai chỗ phải sửa mỗi lần đổi câu chữ. */
+          showModeration({
+            kind: 'kicked',
+            reason: 'Tài khoản vừa đăng nhập ở thiết bị khác. Máy này đã bị đóng phiên.',
+          });
+          return;
+        }
         if (Accounts.moderation) showModeration(Accounts.moderation);
       }).catch(() => { /* mất mạng: lần sau thử tiếp */ });
     }, 60000);

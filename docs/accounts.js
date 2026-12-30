@@ -87,6 +87,16 @@ const Accounts = {
         cache: 'no-store',
       });
       if (res.status === 401) {
+        /* Phân biệt hai chuyện: token hỏng (vào lại là xong) và phiên bị thay vì đăng nhập
+           ở máy khác (cần báo rõ, nếu không người học tưởng máy mình hỏng). */
+        let payload = null;
+        try { payload = await res.json(); } catch { payload = null; }
+        if (payload && payload.status === 'kicked') {
+          this.kicked = { at: Number(payload.kickedAt) || 0, reason: payload.error || '' };
+          this.clear();
+          this.kicked = { at: Number(payload.kickedAt) || 0, reason: payload.error || '' };
+          return null;
+        }
         this.clear();
         return null;
       }
@@ -116,6 +126,12 @@ const Accounts = {
 
   /* ─────────────────────────────────────────────── token và phiên */
 
+  /**
+   * Bị đá vì đăng nhập ở nơi khác. `null` = không bị đá.
+   * `{ at: <ms>, reason: '<câu>' }` khi máy chủ trả 401 kèm `status: 'kicked'`.
+   */
+  kicked: null,
+
   token() {
     try {
       return localStorage.getItem(this.TOKEN) || '';
@@ -135,6 +151,9 @@ const Accounts = {
     this.setToken('');
     this._me = null;
     this.moderation = null;
+    /* `this.kicked` CỐ Ý không bị xoá ở đây: `refresh()` gọi `clear()` ngay sau khi biết
+       mình bị đá, và màn hình cần đọc lại cờ đó để biết hiện gì. Xoá ở đây là tự xoá lý do
+       ngay trước khi dùng. Cờ này được xoá ở `login()` khi vào được phiên mới. */
     try {
       localStorage.removeItem(this.ME);
       localStorage.removeItem(this.SESSION);
@@ -256,6 +275,8 @@ const Accounts = {
     }
 
     this.setToken(data.token);
+    /* Phiên mới thì cờ bị-đá cũ không còn nghĩa — xoá để không hiện màn cũ. */
+    this.kicked = null;
     this._me = data.account || null;
     try {
       localStorage.setItem(this.ME, JSON.stringify(this._me || {}));
@@ -345,6 +366,16 @@ const Accounts = {
         body: JSON.stringify({ events: events || [], lessons, papers, best }),
       });
       if (res.status === 401) {
+        /* Phân biệt hai chuyện: token hỏng (vào lại là xong) và phiên bị thay vì đăng nhập
+           ở máy khác (cần báo rõ, nếu không người học tưởng máy mình hỏng). */
+        let payload = null;
+        try { payload = await res.json(); } catch { payload = null; }
+        if (payload && payload.status === 'kicked') {
+          this.kicked = { at: Number(payload.kickedAt) || 0, reason: payload.error || '' };
+          this.clear();
+          this.kicked = { at: Number(payload.kickedAt) || 0, reason: payload.error || '' };
+          return null;
+        }
         this.clear();
         return null;
       }
