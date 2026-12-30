@@ -2051,6 +2051,7 @@ function renderProgress(root) {
  * tạo lớp đó. Nhờ vậy thầy không phải nhớ tạo mã trước khi học sinh đăng ký — quên một lớp
  * không còn làm cả lớp đó không vào được.
  */
+/** Ghi chú: hàm này phải nằm trước `openAccount` không bắt buộc — JS hoisted. */
 function openAccount(mode) {
   const sheet = $('#sheet-auth');
   if (!sheet) return;
@@ -2088,6 +2089,17 @@ function openAccount(mode) {
       toast('Đã đăng xuất', 'ok');
     });
     body.appendChild(out);
+
+    /* ── đổi mật khẩu ──
+     *
+     * Đặt **trên** nút đăng xuất và dùng kiểu thường, không phải `danger`: đổi mật khẩu là
+     * việc bình thường, không phải thao tác phá huỷ. Nút đỏ dành cho đăng xuất.
+     */
+    const pwBtn = el('button', 'btn wide', 'Đổi mật khẩu');
+    pwBtn.style.marginTop = '12px';
+    pwBtn.addEventListener('click', () => openChangePassword(body, me));
+    body.insertBefore(pwBtn, out);
+
     return;
   }
 
@@ -2217,6 +2229,86 @@ function closeAccount() {
   const sheet = $('#sheet-auth');
   if (sheet) sheet.hidden = true;
   authMsg('');
+}
+
+/**
+ * Màn đổi mật khẩu, mở trong ngăn kéo tài khoản.
+ *
+ * Ba ô: mật khẩu hiện tại, mật khẩu mới, nhập lại. Ô thứ ba không phải thủ tục — người gõ
+ * mật khẩu mới hai lần khác nhau thì lần sau không đăng nhập được, và họ không biết vì sao.
+ *
+ * Nút chỉ bật khi ba ô đã điền và hai mật khẩu mới khớp — kiểm trước khi bấm tốt hơn báo lỗi
+ * sau khi bấm.
+ */
+function openChangePassword(host, me) {
+  host.innerHTML = '';
+
+  const card = el('div', 'card');
+  card.innerHTML = `
+    <div class="card-h"><h3>Đổi mật khẩu</h3></div>
+    <p class="tiny" style="margin-bottom:12px">@${esc(me.username)}</p>
+    <label class="fld"><span>Mật khẩu hiện tại</span>
+      <input id="cp-old" type="password" autocomplete="current-password"></label>
+    <label class="fld"><span>Mật khẩu mới</span>
+      <input id="cp-new" type="password" autocomplete="new-password"
+             placeholder="ít nhất 6 ký tự"></label>
+    <label class="fld"><span>Nhập lại mật khẩu mới</span>
+      <input id="cp-new2" type="password" autocomplete="new-password"></label>
+    <p class="tiny" id="cp-hint" style="margin:-4px 0 12px;color:var(--txt-3)">
+      Đổi xong, các thiết bị khác phải đăng nhập lại.
+    </p>
+    <button class="btn primary wide" id="cp-go" disabled>Đổi mật khẩu</button>`;
+  host.appendChild(card);
+
+  const oldI = $('#cp-old', card);
+  const newI = $('#cp-new', card);
+  const new2I = $('#cp-new2', card);
+  const go = $('#cp-go', card);
+  const hint = $('#cp-hint', card);
+
+  const refresh = () => {
+    const ok = oldI.value.length > 0
+      && newI.value.length >= 6
+      && newI.value === new2I.value
+      && newI.value !== oldI.value;
+    go.disabled = !ok;
+
+    if (new2I.value && newI.value !== new2I.value) {
+      hint.textContent = 'Hai mật khẩu mới không giống nhau.';
+      hint.style.color = 'var(--bad, #f87171)';
+    } else if (newI.value && newI.value.length < 6) {
+      hint.textContent = 'Mật khẩu mới phải từ 6 ký tự.';
+      hint.style.color = 'var(--bad, #f87171)';
+    } else if (newI.value && newI.value === oldI.value) {
+      hint.textContent = 'Mật khẩu mới trùng mật khẩu cũ.';
+      hint.style.color = 'var(--bad, #f87171)';
+    } else {
+      hint.textContent = 'Đổi xong, các thiết bị khác phải đăng nhập lại.';
+      hint.style.color = 'var(--txt-3)';
+    }
+  };
+
+  [oldI, newI, new2I].forEach((i) => i.addEventListener('input', refresh));
+
+  go.addEventListener('click', async () => {
+    go.disabled = true;
+    go.textContent = 'Đang đổi…';
+    try {
+      await Accounts.changePassword(oldI.value, newI.value);
+      toast('Đã đổi mật khẩu', 'ok');
+      closeAccount();
+      /* Mở lại ngăn kéo ở trạng thái hồ sơ — người dùng thấy mình vẫn đăng nhập, không bị
+         đá ra, và hiểu rằng thao tác đã xong. */
+      openAccount('login');
+    } catch (e) {
+      hint.textContent = e.message;
+      hint.style.color = 'var(--bad, #f87171)';
+      go.disabled = false;
+      go.textContent = 'Đổi mật khẩu';
+    }
+  });
+
+  oldI.focus();
 }
 
 function authMsg(text) {

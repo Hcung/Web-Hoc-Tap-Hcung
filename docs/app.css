@@ -785,6 +785,22 @@ p { margin: 0; }
 
 body.gated { overflow: hidden; }
 
+/*
+ * Ẩn hẳn phần khung khi cổng đang mở, không chỉ che bằng lớp phủ.
+ *
+ * `.gate` có `z-index: 9999` nên nó che được topbar — nhưng chỉ khi cổng đã dựng. Trong
+ * khoảng 200–400ms giữa lúc HTML vẽ xong và `Accounts.init()` trả về, topbar + aurora vẫn
+ * hiện thành một trang trống có thanh tab lơ lửng — đúng thứ làm giao diện trông "sai".
+ *
+ * `visibility: hidden` giữ nguyên chỗ trong layout (không gây nhảy), mà không vẽ gì cả.
+ * Khi vào được web, `closeGate()` gỡ class và mọi thứ hiện lại — không cần vẽ lại.
+ */
+body.gated .topbar,
+body.gated .main,
+body.gated .aurora {
+  visibility: hidden;
+}
+
 /* nền chuyển động, chỉ transform/opacity — không đụng layout */
 .gate-bg { position: absolute; inset: -20%; pointer-events: none; opacity: .55; }
 .gate-bg i {

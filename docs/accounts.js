@@ -262,6 +262,55 @@ const Accounts = {
     this.clear();
   },
 
+  /**
+   * Đổi mật khẩu cho chính mình.
+   *
+   * Phải gõ mật khẩu cũ — đó là hàng rào thật, không phải thủ tục: máy dùng chung của lớp,
+   * tab bỏ quên, một người ngồi vào là chiếm được tài khoản nếu chỉ cần phiên đang mở.
+   *
+   * Máy chủ cấp **token mới** trong phản hồi, vì đổi mật khẩu làm mọi token cũ chết (kể cả
+   * token đang dùng). Không nhận token mới thì người vừa đổi bị đá ra ở lần gọi kế tiếp.
+   */
+  async changePassword(oldPassword, newPassword) {
+    if (String(newPassword || '').length < 6) {
+      throw new Error('mật khẩu mới phải từ 6 ký tự');
+    }
+    if (newPassword === oldPassword) {
+      throw new Error('mật khẩu mới trùng mật khẩu cũ');
+    }
+
+    if (this.offline) return this._changePasswordLocal(oldPassword, newPassword);
+
+    const res = await fetch(this.api + '/api/quiz/auth/password', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-account-token': this.token() },
+      body: JSON.stringify({ oldPassword, newPassword }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || 'không đổi được mật khẩu');
+
+    if (data.token) this.setToken(data.token);
+    return data;
+  },
+
+  /** Đổi mật khẩu ở chế độ offline — cùng một luật, khác nơi lưu. */
+  async _changePasswordLocal(oldPassword, newPassword) {
+    const me = this.current();
+    if (!me) throw new Error('chưa đăng nhập');
+    const db = this.db();
+    const user = db.users[me.username];
+    if (!user) throw new Error('không tìm thấy tài khoản trên máy này');
+
+    const got = await this.hash(oldPassword, user.salt);
+    if (got !== user.pass) throw new Error('mật khẩu hiện tại không đúng');
+
+    const salt = this.salt();
+    user.salt = salt;
+    user.pass = await this.hash(newPassword, salt);
+    this.save();
+    return { ok: true };
+  },
+
   /* ─────────────────────────────────────────────── gửi điểm */
 
   /**
