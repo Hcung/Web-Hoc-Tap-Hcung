@@ -2948,3 +2948,179 @@ body.modded { overflow: hidden; }
     animation: none;
   }
 }
+
+/* ══════════════════════════════════════ đề in A4 ══
+ *
+ * Bốn trang 210×297mm dựng từ `State.exam.paper`. Hai chế độ:
+ *
+ *   màn hình  - khung giấy trắng nổi trên nền tối, có bóng, canh giữa
+ *   in        - mỗi `.a4-sheet` thành đúng một trang, ẩn toàn bộ giao diện
+ *
+ * Màu tuyệt đối, không `var()`: mọi biến ở đây là biến của giao diện tối (#0a0e1a,
+ * #ffb454). Trang giấy in ra không có nền, nên chữ phải đen trên trắng — không thương
+ * lượng. Đây cũng là lý do `.a4-sheet` gán `color-scheme: light` để trình duyệt không
+ * tự đảo màu ô nhập và viền.
+ */
+
+.a4-stack {
+  display: grid;
+  gap: 22px;
+  justify-items: center;
+  padding: 22px 0;
+  overflow-x: auto;
+}
+
+.a4-sheet {
+  width: 210mm;
+  min-height: 297mm;
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: 14mm 16mm 18mm;
+  background: #ffffff;
+  color: #111111;
+  color-scheme: light;
+  font-family: "Times New Roman", "Liberation Serif", Georgia, serif;
+  font-size: 11pt;
+  line-height: 1.45;
+  display: flex;
+  flex-direction: column;
+  border-radius: 2px;
+  box-shadow: 0 20px 50px -24px rgba(0, 0, 0, .85), 0 0 0 1px rgba(0, 0, 0, .25);
+  /* mọi phần tử con thừa hưởng màu này chứ không lấy từ :root của giao diện tối */
+  --txt: #111111;
+  --txt-2: #333333;
+  --txt-3: #555555;
+  --line: #cccccc;
+  --surface: #ffffff;
+  --card: #ffffff;
+  --accent: #111111;
+}
+
+/* ── đầu trang giấy ─────────────────────────────────────────── */
+
+.a4-head { border-bottom: 1.5px solid #111; padding-bottom: 8px; margin-bottom: 12px; }
+.a4-head-row {
+  display: flex; justify-content: space-between; gap: 12px;
+  font-size: 9pt; text-transform: uppercase; letter-spacing: .04em;
+}
+.a4-title {
+  margin: 8px 0 6px; font-size: 15pt; font-weight: 700; text-align: center;
+  letter-spacing: .01em; line-height: 1.25; color: #111;
+}
+.a4-meta {
+  display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px;
+  font-size: 10pt;
+}
+.a4-meta-sub { margin-top: 6px; }
+.a4-line-sm, .a4-line-xs {
+  display: inline-block; border-bottom: 1px dotted #555; vertical-align: baseline;
+}
+.a4-line-sm { width: 55mm; }
+.a4-line-xs { width: 22mm; }
+
+/* ── thân ───────────────────────────────────────────────────── */
+
+.a4-body { flex: 1; }
+
+.a4-part { margin: 12px 0 8px; }
+.a4-part-title { margin: 0; font-size: 11.5pt; font-weight: 700; color: #111; }
+.a4-part-note { margin: 3px 0 0; font-size: 10pt; font-style: italic; color: #333; }
+
+.a4-q { margin: 0 0 9px; break-inside: avoid; page-break-inside: avoid; }
+.a4-q-stem { font-size: 11pt; color: #111; }
+.a4-q-no { font-weight: 700; margin-right: 2px; }
+.a4-q-stem .katex { font-size: 1.02em; color: #111; }
+.a4-q-stem .katex-display { margin: 4px 0; overflow: visible; }
+
+.a4-opts {
+  list-style: none; margin: 4px 0 0; padding: 0;
+  display: grid; grid-template-columns: 1fr 1fr; gap: 1px 14px;
+}
+.a4-opts li { font-size: 11pt; color: #111; padding-left: 0; }
+.a4-opt-key { font-weight: 700; margin-right: 3px; }
+@media (max-width: 640px) { .a4-opts { grid-template-columns: 1fr; } }
+
+/* ── bảng đúng/sai ──────────────────────────────────────────── */
+
+.a4-tf {
+  width: 100%; margin-top: 4px; border-collapse: collapse; font-size: 10.5pt;
+}
+.a4-tf th, .a4-tf td { padding: 2px 4px; vertical-align: top; color: #111; }
+.a4-tf-k { width: 7mm; font-weight: 600; }
+.a4-tf-t { }
+.a4-tf-h { width: 10mm; text-align: center; font-weight: 700; border-bottom: 1px solid #999; }
+.a4-tf-c {
+  width: 10mm; border: 1px solid #bbb; height: 6mm; background: #fff;
+}
+.a4-tf tbody td.a4-tf-c { border-left: 1px solid #bbb; border-right: 1px solid #bbb; }
+.a4-tf tbody tr:last-child td.a4-tf-c { border-bottom: 1px solid #bbb; }
+
+/* ── câu trả lời ngắn ───────────────────────────────────────── */
+
+.a4-answer-line { margin-top: 4px; font-size: 11pt; color: #111; }
+.a4-line { display: inline-block; width: 70mm; border-bottom: 1px dotted #555; height: 16px; }
+
+/* ── chân trang ─────────────────────────────────────────────── */
+
+.a4-foot {
+  margin-top: 14px; padding-top: 6px;
+  border-top: 1px dashed #999;
+  display: flex; justify-content: space-between;
+  font-size: 9pt; color: #555;
+}
+
+/* ── nút In, đặt cạnh tiêu đề đề ────────────────────────────── */
+
+.a4-print-btn {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 0 14px; height: 38px; margin-bottom: 12px;
+  border: 1px solid var(--line); border-radius: var(--r);
+  background: var(--surface); color: var(--txt);
+  font: inherit; font-size: 1rem; font-weight: 500;
+  cursor: pointer; touch-action: manipulation;
+  transition: border-color var(--dur-fast) var(--ease-in-out),
+              transform var(--dur-instant) var(--ease-out-expo);
+}
+.a4-print-btn:active { transform: scale(.96); }
+@media (hover: hover) and (pointer: fine) {
+  .a4-print-btn:hover { border-color: var(--accent); color: var(--accent); }
+}
+@media (pointer: coarse) { .a4-print-btn { height: 46px; } }
+
+/* ── chế độ in ──────────────────────────────────────────────── */
+
+@page { size: A4 portrait; margin: 0; }
+
+@media print {
+  /* Giữ đúng màu đã khai: trình duyệt mặc định bỏ nền trắng để tiết kiệm mực, và trang
+     giấy sẽ in ra nền đen nếu ta không ép. */
+  html, body {
+    background: #fff !important;
+    color: #000 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  /* Ẩn toàn bộ giao diện — chỉ còn trang giấy. */
+  body > *:not(#paper-print-area) { display: none !important; }
+  body.printing-a4 > #paper-print-area { display: block !important; }
+
+  .a4-stack { display: block; padding: 0; gap: 0; overflow: visible; }
+  .a4-sheet {
+    width: 210mm; min-height: 297mm; max-width: none;
+    margin: 0; border-radius: 0; box-shadow: none;
+    padding: 14mm 16mm 18mm;
+    break-after: page; page-break-after: always;
+    break-inside: avoid; page-break-inside: avoid;
+  }
+  .a4-sheet:last-child { break-after: auto; page-break-after: auto; }
+  .a4-q { break-inside: avoid; page-break-inside: avoid; }
+  .a4-print-btn { display: none !important; }
+
+  /* KaTeX: công thức phải in ra, không bị cắt. */
+  .katex-display { overflow: visible !important; }
+}
+
+/* vùng in tách khỏi #view để không bị ẩn theo tab */
+#paper-print-area { display: none; }
+body.printing-a4 #paper-print-area { display: block; }
+body.printing-a4 .a4-sheet { box-shadow: none; }

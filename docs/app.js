@@ -902,10 +902,35 @@ function renderExamPaper(box, subj) {
   const head = el('section', 'card paper-head');
   head.innerHTML = `
     <div class="card-h"><h3>${esc(paper.title)}</h3><span class="spacer"></span>
+      <button class="btn sm" id="a4-btn">In đề A4</button>
       <span class="q-timer" id="exam-timer">0:00</span></div>
     <p class="tiny">${esc(sname(paper.subject))} · ${qs.length} câu
       ${paper.generated ? ' · tạo tự động' : ' · ' + esc(TERM[paper.term] || paper.term)}</p>`;
   box.appendChild(head);
+
+  /* Nút in: dựng bản A4 vào vùng riêng ngoài `#view`, vì `#view` bị thay nội dung mỗi
+     lần đổi tab và bị ẩn khi in. Vùng in nằm trực tiếp dưới `body`. */
+  const a4Btn = head.querySelector('#a4-btn');
+  if (a4Btn) {
+    a4Btn.addEventListener('click', () => {
+      if (typeof PaperA4 === 'undefined' || !PaperA4.ready()) {
+        toast('Chưa có đề để in', 'bad');
+        return;
+      }
+      let area = document.getElementById('paper-print-area');
+      if (!area) {
+        area = el('div');
+        area.id = 'paper-print-area';
+        document.body.appendChild(area);
+      }
+      area.innerHTML = PaperA4.render(paper, {
+        subject: sname(paper.subject),
+        title: paper.title,
+      });
+      PaperA4.print();
+      toast('Đang mở hộp thoại in — chọn "Lưu thành PDF" nếu muốn giữ', 'ok');
+    });
+  }
 
   const body = el('div', 'paper-body');
   qs.forEach((q, i) => {
