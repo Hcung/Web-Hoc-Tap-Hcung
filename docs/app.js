@@ -911,6 +911,26 @@ function renderExamPaper(box, subj) {
     stem.textContent = q.stem;
     item.appendChild(stem);
 
+    /*
+     * Hình của câu hỏi — Đấu trường cũng phải vẽ.
+     *
+     * Bản trước bỏ qua `q.figure` ở đây, nên một câu Toán có đồ thị hiện ra chỉ có đề bài:
+     * "Cho hàm số có bảng xét dấu đạo hàm như hình bên" mà không có hình. Học sinh không
+     * làm được, và tệ hơn là không biết mình đang thiếu gì.
+     *
+     * Dùng đúng cùng một khối `q-figure` như `renderQuestion` — một chỗ định nghĩa cách vẽ
+     * hình, không có hai đường xử lý khác nhau cho cùng một việc.
+     */
+    if (q.figure) {
+      const fig = el('div', 'q-figure');
+      fig.innerHTML = q.figure;
+      item.appendChild(fig);
+      typeset(fig);
+    } else if (q.needsFigure) {
+      item.appendChild(el('p', 'tiny q-nofig',
+        'Câu này nhắc tới hình nhưng nguồn không kèm được hình.'));
+    }
+
     if (q.type === 'mcq') {
       const opts = el('div', 'opts');
       Object.keys(q.options || {}).sort().forEach((k) => {
@@ -1230,6 +1250,26 @@ function renderSprint(root) {
     const stem = el('div', 'stem');
     stem.textContent = q.stem;
     item.appendChild(stem);
+
+    /*
+     * Hình của câu hỏi — Đấu trường cũng phải vẽ.
+     *
+     * Bản trước bỏ qua `q.figure` ở đây, nên một câu Toán có đồ thị hiện ra chỉ có đề bài:
+     * "Cho hàm số có bảng xét dấu đạo hàm như hình bên" mà không có hình. Học sinh không
+     * làm được, và tệ hơn là không biết mình đang thiếu gì.
+     *
+     * Dùng đúng cùng một khối `q-figure` như `renderQuestion` — một chỗ định nghĩa cách vẽ
+     * hình, không có hai đường xử lý khác nhau cho cùng một việc.
+     */
+    if (q.figure) {
+      const fig = el('div', 'q-figure');
+      fig.innerHTML = q.figure;
+      item.appendChild(fig);
+      typeset(fig);
+    } else if (q.needsFigure) {
+      item.appendChild(el('p', 'tiny q-nofig',
+        'Câu này nhắc tới hình nhưng nguồn không kèm được hình.'));
+    }
 
     if (q.type === 'mcq') {
       const opts = el('div', 'opts');
