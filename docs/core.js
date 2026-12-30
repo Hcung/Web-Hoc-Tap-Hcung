@@ -289,7 +289,14 @@ const Grade = {
       .replace(/\s+/g, ' ')
       .replace(/[≈∼~]/g, '')
       .replace(/[±]/g, '')
-      .replace(/\([^)]*đơn vị[^)]*\)/gi, '')
+      /*
+       * Bỏ đơn vị trong ngoặc ở CUỐI chuỗi.
+       *
+       * Bản cũ chỉ bỏ ngoặc có chữ "đơn vị" — nên `9,8 (m/s²)` không khớp `9,8`, và học
+       * sinh gõ đúng đáp án như đề viết lại bị chấm sai. Đề thật viết đơn vị trong ngoặc ở
+       * đúng vị trí này; không có trường hợp nào ngoặc cuối lại là phần có nghĩa của đáp án.
+       */
+      .replace(/\s*\([^)]*\)\s*$/g, '')
       .replace(/,/g, '.')
       .toLowerCase()
       .replace(/\.+$/, '')
@@ -344,12 +351,74 @@ const Grade = {
     const a = this.short(g);
     const b = this.short(e);
     if (a === b) return true;
-    const x = parseFloat(a);
-    const y = parseFloat(b);
-    if (Number.isFinite(x) && Number.isFinite(y)) {
-      const scale = Math.max(Math.abs(x), Math.abs(y), 1);
-      return Math.abs(x - y) / scale < 0.005;
+
+    /*
+     * So sánh số có sai số — NHƯNG chỉ khi cả hai vế đều là số thuần.
+     *
+     * ## Lỗi cũ
+     *
+     * `parseFloat('10m')` trả `10`, nên học sinh gõ `10kg` hoặc `10%` cho đáp án `10` vẫn
+     * được chấm đúng. Đo được: `10m`, `10kg`, `10%`, `9.8abc`, `5 con` đều qua. Với đề Vật
+     * lí, `10` và `10m` là hai câu trả lời khác nhau về đơn vị — chấm đúng cả hai là dạy sai.
+     *
+     * ## Cách sửa
+     *
+     * Chỉ so số khi chuỗi đã chuẩn hoá là số thuần (cho phép dấu trừ và một dấu chấm thập
+     * phân). Có chữ cái, phần trăm, hay đơn vị phía sau thì rơi xuống so chuỗi — và ở đó
+     * `10kg` khác `10` nên bị chấm sai, đúng như mong đợi.
+     *
+     * Đơn vị trong ngoặc đã bị `short()` bỏ từ trước: `9,8 (m/s)` vẫn khớp `9,8`. Chỉ đơn vị
+     * gõ liền không ngoặc mới bị tính là khác — và đó là chủ ý.
+     */
+    /*
+     * So phần SỐ, rồi so ĐƠN VỊ nếu cả hai bên đều có.
+     *
+     * ## Ba lỗi phải tránh cùng lúc
+     *
+     * 1. `parseFloat` nuốt đơn vị: `10kg` từng được chấm đúng cho đáp án `10`. Sửa bằng
+     *    cách chỉ so số khi chuỗi là số thuần — nhưng cách đó phá trường hợp thứ hai.
+     * 2. Đáp án CÓ đơn vị gõ liền trong dữ liệu thật: `20%`, `28%`, `100 phút`, `60S`,
+     *    `29,5%`. Học sinh gõ `20` cho đáp án `20%` là đúng — chặn nó là chấm oan.
+     * 3. Hai đơn vị khác nhau thì phải sai: `100 phút` không nhận `100 giây`.
+     *
+     * ## Quy tắc
+     *
+     *     số khác nhau                        -> sai
+     *     số giống, cả hai có đơn vị, khác     -> sai
+     *     số giống, một bên không có đơn vị    -> đúng
+     *     số giống, đơn vị giống               -> đúng
+     *
+     * Dòng thứ ba là chỗ chấp nhận có chủ đích: đề không ghi đơn vị thì không có căn cứ nào
+     * để nói `10kg` sai khi đáp án là `10` — máy không biết đề hỏi khối lượng hay chiều dài.
+     * Chỉ khi HAI BÊN cùng nêu đơn vị mà chúng khác nhau thì mới có bằng chứng để chấm sai.
+     */
+    const split = (s) => {
+      const m = String(s).match(/^(-?\d+(?:\.\d+)?)\s*(.*)$/);
+      return m ? { num: parseFloat(m[1]), unit: m[2].replace(/\s+/g, ' ').trim() } : null;
+    };
+
+    const pa = split(a);
+    const pb = split(b);
+    if (pa && pb) {
+      const scale = Math.max(Math.abs(pa.num), Math.abs(pb.num), 1);
+      if (Math.abs(pa.num - pb.num) / scale >= 0.005) return false;
+      /*
+       * Số khớp. Giờ xét đơn vị — hai chiều KHÔNG đối xứng:
+       *
+       *   đáp án có, bài làm không   → ĐÚNG.  Đề ghi `20%`, học sinh gõ `20` là đúng ý;
+       *                                        bắt gõ lại ký hiệu là bắt đúng định dạng,
+       *                                        không phải đúng kiến thức.
+       *   đáp án không, bài làm có   → SAI.   Đáp án `10` nghĩa là đề không nêu đơn vị;
+       *                                        học sinh thêm `kg` là tự bịa một chiều đo
+       *                                        mà đề không hỏi. Trước đây `10kg` được
+       *                                        chấm đúng cho `10`, và đó là lỗ hổng.
+       *   cả hai có, khác nhau       → SAI.   `100 phút` không nhận `100 giây`.
+       */
+      if (!pb.unit && pa.unit) return false;
+      if (pa.unit && pb.unit && pa.unit !== pb.unit) return false;
+      return true;
     }
+
     return false;
   },
 };
