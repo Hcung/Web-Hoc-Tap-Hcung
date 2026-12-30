@@ -76,6 +76,12 @@ html { font-size: 16px; }
 
 * { box-sizing: border-box; }
 
+/* `hidden` là thuộc tính HTML mang nghĩa "không hiển thị". Nhưng bất kỳ `display` nào do
+   lớp CSS đặt lên phần tử đều đè lên nó — `.tab { display: inline-flex }` làm một nút có
+   `hidden` vẫn hiện. Luật này đặt lại đúng ý nghĩa của `hidden` cho mọi phần tử, và là
+   điều kiện để ẩn tab Tiến độ bằng thuộc tính thay vì xoá mã. */
+[hidden] { display: none !important; }
+
 html {
   -webkit-text-size-adjust: 100%;
   scrollbar-gutter: stable;
