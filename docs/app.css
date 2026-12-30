@@ -1529,3 +1529,118 @@ body.gated .aurora {
     font-size: 11.5px;
   }
 }
+
+/* ══════════════════════════════════════ gián hạn ══
+
+/*
+ * Màn hình khi tài khoản bị khoá hoặc tạm khoá.
+ *
+ * Vì sao phủ toàn trang thay vì một banner: khi bị khoá, người học không được tiếp tục
+ * làm bài — một banner vẫn để nội dung phía sau đọc được, và một người đang bị xử lý có thể
+ * tiếp tục học qua đó. Phủ toàn trang là cùng ranh giới với quyết định của thầy.
+ *
+ * `body.modded` chặn cuộn nền: nếu không, trên điện thoại người dùng vẫn kéo được nội dung
+ * phía sau qua lớp phủ. Cuộn bên trong hộp vẫn cho phép khi lý do dài.
+ */
+.mod-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  padding-bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+  background: color-mix(in oklab, #070a12 92%, transparent);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  animation: modIn var(--dur-base) var(--ease-out-expo) both;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+body.modded { overflow: hidden; }
+
+@keyframes modIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.mod-card {
+  width: min(440px, 100%);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 26px 22px 20px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  box-shadow: 0 24px 60px -20px #000;
+  animation: modCardIn var(--dur-slow) var(--ease-out-expo) both;
+}
+@keyframes modCardIn {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.mod-icon {
+  font-size: 34px;
+  line-height: 1;
+  margin-bottom: 2px;
+}
+
+.mod-card h2 {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+/*
+ * Lý do: chữ thường, không in đậm, dòng đọc 40–60 ký tự. Đây là câu do thầy viết cho một
+ * học sinh cụ thể — nó cần đọc được như một câu, không phải như một mã lỗi.
+ */
+.mod-reason {
+  margin: 0;
+  font-size: 14.5px;
+  line-height: 1.55;
+  color: var(--txt-2);
+  max-width: 40ch;
+  margin-inline: auto;
+}
+
+/*
+ * Đồng hồ đếm ngược: số lớn, canh giữa, dùng chữ số đẳng khoảng (tabular) để chiều rộng
+ * không nhảy mỗi giây — nhảy chữ làm mắt đọc lại từ đầu mỗi lần.
+ */
+.mod-count {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--accent);
+}
+
+.mod-act {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+  margin-top: 6px;
+}
+.mod-act .btn { min-width: 150px; }
+
+@media (max-width: 480px) {
+  .mod-card { padding: 22px 16px 16px; }
+  .mod-act .btn { min-width: 0; flex: 1; }
+}
+
+/* Tôn trọng người đã tắt hiệu ứng chuyển động. */
+@media (prefers-reduced-motion: reduce) {
+  .mod-screen,
+  .mod-card { animation: none; }
+}

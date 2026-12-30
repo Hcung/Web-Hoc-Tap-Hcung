@@ -35,6 +35,7 @@ const Accounts = {
   offline: true,
   _db: null,
   _me: null,
+  moderation: null,   // { kind, reason, until, retryAfterSec } khi bị gián hạn
 
   /* ─────────────────────────────────────────────── khởi tạo */
 
@@ -89,6 +90,16 @@ const Accounts = {
         this.clear();
         return null;
       }
+      /* 403 kèm `moderation` là bị gián hạn, không phải token hỏng. Giữ token và hồ sơ
+         để giao diện còn tên người học mà hiện lý do; xoá token ở đây sẽ đẩy họ về màn
+         đăng nhập trống, không biết vì sao. */
+      if (res.status === 403) {
+        let payload = null;
+        try { payload = await res.json(); } catch { payload = null; }
+        this.moderation = payload?.moderation
+          || { kind: payload?.status || 'blocked', reason: payload?.error || '' };
+        return this._me;
+      }
       if (!res.ok) return this._me;
       const data = await res.json();
       if (data?.account) {
@@ -123,6 +134,7 @@ const Accounts = {
   clear() {
     this.setToken('');
     this._me = null;
+    this.moderation = null;
     try {
       localStorage.removeItem(this.ME);
       localStorage.removeItem(this.SESSION);
@@ -237,6 +249,9 @@ const Accounts = {
          hai chuyện rất khác nhau với người đang đứng trước màn hình. */
       const err = new Error(data.error || 'không đăng nhập được');
       err.code = data.status || (res.status === 403 ? 'pending' : 'bad_credentials');
+      /* Kèm nguyên khối gián hạn: mã trạng thái không nói được "còn 12 phút" hay "khoá
+         vì lý do gì", mà người học cần đúng hai thứ đó để biết phải làm gì. */
+      if (data.moderation) err.moderation = data.moderation;
       throw err;
     }
 

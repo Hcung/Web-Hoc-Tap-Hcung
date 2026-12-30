@@ -2541,6 +2541,156 @@ function closeGate() {
   document.body.classList.remove('gated');
 }
 
+/* ═══════════════════════════════════════ gián hạn ══
+
+/**
+ * Màn hình khi tài khoản bị khoá, tạm khoá hoặc vừa bị đứt phiên.
+ *
+ * ## Vì sao phải có, thay vì đẩy về màn đăng nhập
+ *
+ * Trước đây tài khoản bị khoá chỉ làm `refresh()` xoá token, nên người học thấy màn đăng
+ * nhập trống. Các em gõ lại mật khẩu đúng, thất bại, và kết luận là web hỏng — trong khi
+ * sự thật là thầy đã khoá tài khoản và có ghi lý do. Lý do đó tồn tại trong cơ sở dữ liệu
+ * nhưng không có đường nào tới màn hình.
+ *
+ * ## Ba loại, ba câu khác nhau
+ *
+ *   banned   chặn hẳn — không hứa hẹn giờ, chỉ nói phải liên hệ thầy
+ *   timeout  đếm ngược tới lúc mở, tự kiểm lại khi hết giờ
+ *   kicked   chỉ đứt phiên — vào lại được ngay, không doạ người học
+ *
+ * ## Vì sao đếm ngược tự vẽ lại mỗi giây
+ *
+ * Một con số đứng yên không trả lời được câu hỏi duy nhất người học đang hỏi: "còn bao
+ * lâu nữa". Đồng hồ chạy là bằng chứng màn hình còn sống và lệnh khoá đang thật sự hết hạn.
+ */
+let modTick = null;
+
+function showModeration(mod, opts = {}) {
+  const kind = String(mod?.kind || 'blocked');
+  const reason = String(mod?.reason || '').trim();
+  const until = Number(mod?.until) || 0;
+
+  let box = document.getElementById('mod-screen');
+  if (!box) {
+    box = el('div', 'mod-screen');
+    box.id = 'mod-screen';
+    document.body.appendChild(box);
+  }
+
+  const icon = kind === 'timeout' ? '⏳' : kind === 'kicked' ? '↩' : '⛔';
+  const title = kind === 'timeout' ? 'Tạm khoá'
+    : kind === 'kicked' ? 'Phiên đã bị đóng'
+    : kind === 'pending' ? 'Chờ thầy duyệt'
+    : 'Tài khoản bị khoá';
+
+  /* Nút nằm trong chuỗi HTML, không `appendChild` sau — một lần dựng là một cây DOM đầy đủ,
+     và không có trạng thái trung gian "khung đã hiện nhưng nút chưa có". */
+  const action = kind === 'kicked' ? 'Đăng nhập lại'
+    : kind === 'timeout' ? 'Thử lại khi hết giờ'
+    : '';
+
+  box.innerHTML = `
+    <div class="mod-card">
+      <div class="mod-icon">${icon}</div>
+      <h2>${esc(title)}</h2>
+      ${reason ? `<p class="mod-reason">${esc(reason)}</p>` : ''}
+      ${kind === 'timeout' ? '<p class="mod-count" id="mod-count"></p>' : ''}
+      ${kind === 'banned' ? '<p class="tiny">Liên hệ thầy để được mở lại.</p>' : ''}
+      ${action ? `<div class="mod-act"><button class="btn primary" id="mod-act-btn">${esc(action)}</button></div>` : ''}
+    </div>`;
+
+  const btn = box.querySelector('#mod-act-btn');
+  if (btn) {
+    btn.addEventListener('click', () => {
+      /* Chỉ về cổng đăng nhập khi thật sự đứt phiên; tạm khoá còn hạn thì hỏi lại máy chủ,
+         không đẩy người học về màn đăng nhập để gõ lại mật khẩu vô ích. */
+      if (kind === 'kicked') {
+        hideModeration();
+        if (typeof Accounts !== 'undefined') Accounts.clear();
+        if (typeof showGate === 'function') showGate('login');
+      } else {
+        recheckModeration();
+      }
+    });
+  }
+
+  if (typeof closeAccount === 'function') closeAccount();
+  if (typeof closeGate === 'function') closeGate();
+  document.body.classList.add('modded');
+
+  clearInterval(modTick);
+  if (kind === 'timeout' && until > 0) {
+    const paint = () => {
+      const left = Math.max(0, Math.round((until - Date.now()) / 1000));
+      const n = document.getElementById('mod-count');
+      if (!n) return;
+      if (left <= 0) {
+        n.textContent = 'Đã hết thời gian tạm khoá — đang kiểm tra lại…';
+        clearInterval(modTick);
+        recheckModeration();
+        return;
+      }
+      const m = Math.floor(left / 60);
+      const s = left % 60;
+      n.textContent = 'Còn ' + (m > 0 ? m + ' phút ' : '') + s + ' giây';
+    };
+    paint();
+    modTick = setInterval(paint, 1000);
+  }
+
+  /* Đưa tiêu điểm vào nút hành động: người dùng bàn phím không bị kẹt trên một trang
+     không có gì focus được. */
+  if (btn) btn.focus();
+}
+function noticeKickOnce(me) {
+  if (!me) return;
+  const at = Number(me.kickedAt) || 0;
+  if (!at) return;
+  if (Date.now() - at > 12 * 3600 * 1000) return;   // cũ quá: không còn liên quan
+  const KEY = 'hcung_seen_kick_v1';
+  let seen = 0;
+  try { seen = Number(localStorage.getItem(KEY)) || 0; } catch { seen = 0; }
+  if (seen >= at) return;
+  try { localStorage.setItem(KEY, String(at)); } catch { /* không lưu được: vẫn báo */ }
+
+  const reason = String(me.modReason || '').trim();
+  showModeration({
+    kind: 'kicked',
+    reason: reason || 'Phiên đang dùng đã bị quản trị viên đóng.',
+  });
+}
+
+function hideModeration() {
+  clearInterval(modTick);
+  modTick = null;
+  const box = document.getElementById('mod-screen');
+  if (box) box.remove();
+  document.body.classList.remove('modded');
+}
+
+/**
+ * Hỏi lại máy chủ xem gián hạn còn không.
+ *
+ * Gọi từ ba chỗ: nút "Thử lại" trên màn gián hạn, lúc hết giờ đếm ngược, và vòng kiểm
+ * tra định kỳ khi đang học. Không có nó thì tài khoản được mở vẫn phải tải lại trang.
+ */
+async function recheckModeration() {
+  if (typeof Accounts === 'undefined' || Accounts.offline) return;
+  await Accounts.refresh();
+  const mod = Accounts.moderation;
+  if (!mod) {
+    hideModeration();
+    if (typeof hasSession === 'function' && hasSession()) {
+      if (typeof enterSite === 'function') enterSite();
+    } else if (typeof showGate === 'function') {
+      showGate('login');
+    }
+    return;
+  }
+  showModeration(mod);
+}
+
 function gateMsg(text) {
   const m = document.getElementById('gate-msg');
   if (!m) return;
@@ -2588,12 +2738,23 @@ function gateLogin(body) {
       enterSite();
       paintWho();
       toast('Chào ' + u.display, 'ok');
+      noticeKickOnce(Accounts.current());
     } catch (e) {
+      btn.disabled = false;
+      btn.textContent = 'Đăng nhập';
+
+      /* Khoá / tạm khoá: hiện màn riêng có lý do và đồng hồ, thay vì một dòng chữ đỏ
+         trong cổng đăng nhập. `pending` vẫn là thông báo trong cổng — nó là bước tiếp
+         theo bình thường, không phải hình phạt. */
+      if (e.moderation && e.moderation.kind !== 'pending') {
+        if (typeof Accounts !== 'undefined') Accounts.moderation = e.moderation;
+        showModeration(e.moderation);
+        return;
+      }
+
       gateMsg(e.code === 'pending'
         ? e.message + ' (thầy chưa duyệt)'
         : e.message);
-      btn.disabled = false;
-      btn.textContent = 'Đăng nhập';
     }
   };
 
@@ -2841,6 +3002,13 @@ function boot() {
       }
     }
 
+    /* Bị gián hạn: hiện lý do trước, đừng mở cổng đăng nhập. Token còn đó, chỉ là máy chủ
+       từ chối — đẩy về màn đăng nhập sẽ khiến người học gõ lại mật khẩu vô ích. */
+    if (typeof Accounts !== 'undefined' && Accounts.moderation) {
+      showModeration(Accounts.moderation);
+      return;
+    }
+
     if (!hasSession()) {
       if (!document.getElementById('gate')) showGate('login');
       return;
@@ -2848,6 +3016,21 @@ function boot() {
 
     closeGate();
     enterSite();
+
+    /* Bị đứt phiên trước đó: báo đúng một lần trên máy này, kèm lý do thầy đã ghi. */
+    noticeKickOnce(Accounts.current());
+
+    /* Kiểm định kỳ: thầy bấm khoá trong lúc em đang học thì màn hình phải đổi trong vòng
+       một phút, kèm lý do — chứ không đợi tới lần tải trang sau. 60 giây là mức cân bằng
+       giữa độ trễ phát hiện và số request mỗi lớp gửi lên Render. */
+    setInterval(() => {
+      if (document.hidden) return;
+      if (typeof Accounts === 'undefined' || Accounts.offline) return;
+      if (!Accounts.token()) return;
+      Accounts.refresh().then(() => {
+        if (Accounts.moderation) showModeration(Accounts.moderation);
+      }).catch(() => { /* mất mạng: lần sau thử tiếp */ });
+    }, 60000);
   });
 }
 
