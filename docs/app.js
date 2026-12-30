@@ -3333,33 +3333,6 @@ function paintWho() {
 }
 
 function boot() {
-  /* Cỡ chữ: ba nấc, đổi gốc rem của `html`. Mọi cỡ trong app.css đều là rem nên một biến
-   * đổi là cả trang đổi — không phải sửa từng rule. Lưu vào localStorage để lần sau mở vẫn
-   * giữ, vì người cần chữ to là người phải chỉnh lại mỗi lần thì sẽ bỏ cuộc. */
-  const FS_KEY = 'hcung.fontScale';
-  const FS_STEPS = [1, 1.14, 1.3];
-  let fsStep = 0;
-  try { fsStep = Math.min(2, Math.max(0, Number(localStorage.getItem(FS_KEY)) || 0)); } catch {}
-
-  const applyFont = () => {
-    const base = window.innerWidth >= 1900 ? 20.5 : window.innerWidth >= 1500 ? 19 : 17.5;
-    document.documentElement.style.fontSize = (base * FS_STEPS[fsStep]).toFixed(2) + 'px';
-    const b = document.getElementById('fs-btn');
-    if (b) b.dataset.step = String(fsStep);
-  };
-  applyFont();
-  window.addEventListener('resize', applyFont);
-
-  const fsBtn = document.getElementById('fs-btn');
-  if (fsBtn) {
-    fsBtn.addEventListener('click', () => {
-      fsStep = (fsStep + 1) % FS_STEPS.length;
-      try { localStorage.setItem(FS_KEY, String(fsStep)); } catch {}
-      applyFont();
-      toast(fsStep === 0 ? 'Cỡ chữ: vừa' : fsStep === 1 ? 'Cỡ chữ: lớn' : 'Cỡ chữ: rất lớn', 'ok');
-    });
-  }
-
   /*
    * Cổng vào — phải đăng nhập trước khi thấy bất kỳ nội dung nào.
    *
