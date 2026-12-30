@@ -33,6 +33,12 @@ const Accounts = {
   ITER: 210000,
   api: '',
   offline: true,
+
+  /* Phiên hết hạn sau 5 phút không thao tác. Đủ dài để không cắt ngang một câu hỏi
+     (làm một câu mất 1-3 phút), đủ ngắn để đúng ý "quá 5 phút vào lại phải đăng nhập".
+     Đang làm đề thì `touch()` được gọi liên tục nên không bị đá giữa chừng. */
+  IDLE_MS: 5 * 60 * 1000,
+  SEEN: 'hcung_seen_v1',
   _db: null,
   _me: null,
   moderation: null,   // { kind, reason, until, retryAfterSec } khi bị gián hạn
@@ -111,6 +117,11 @@ const Accounts = {
         return this._me;
       }
       if (!res.ok) return this._me;
+
+      /* Máy chủ vừa xác nhận phiên còn sống -> gia hạn mốc thời gian. Đây là nhịp duy
+         nhất cần thiết: vòng kiểm định kỳ 60 giây gọi hàm này, nên ai đang mở tab thì
+         phiên không bao giờ hết hạn dù không bấm gì. */
+      this.touch();
       const data = await res.json();
       if (data?.account) {
         this._me = data.account;
@@ -132,19 +143,68 @@ const Accounts = {
    */
   kicked: null,
 
+  /**
+   * Token của phiên hiện tại, hoặc chuỗi rỗng nếu phiên đã hết.
+   *
+   * ## Vì sao đọc từ `sessionStorage` chứ không `localStorage`
+   *
+   * `localStorage` không có hạn: nó tồn tại cho tới khi người dùng tự xoá. Token nằm đó
+   * nên mở lại web sau một tuần vẫn vào thẳng — người dùng báo đúng hiện tượng này.
+   * `sessionStorage` sống theo tab: đóng tab, đóng trình duyệt là mất.
+   *
+   * ## Vì sao còn phải kiểm mốc thời gian
+   *
+   * Safari trên iOS đôi khi khôi phục `sessionStorage` khi mở lại tab đã đóng. Nên riêng
+   * việc đổi nơi lưu là chưa đủ: còn một mốc `lastSeen`, quá `IDLE_MS` thì coi như hết.
+   */
   token() {
     try {
-      return localStorage.getItem(this.TOKEN) || '';
+      const t = sessionStorage.getItem(this.TOKEN) || '';
+      if (!t) return '';
+
+      const seen = Number(sessionStorage.getItem(this.SEEN)) || 0;
+      if (seen && Date.now() - seen > this.IDLE_MS) {
+        /* Hết hạn vì không thao tác. Xoá luôn để lần sau không phải kiểm lại. */
+        this.setToken('');
+        return '';
+      }
+      return t;
     } catch {
       return '';
     }
   },
 
+  /**
+   * Ghi token và mốc thời gian. `t` rỗng nghĩa là xoá phiên.
+   *
+   * Xoá cả bản `localStorage` cũ: nếu máy này từng lưu token ở đó (bản trước), nó phải
+   * chết cùng, nếu không thì "đăng nhập lại" vẫn dùng lại token cũ.
+   */
   setToken(t) {
     try {
-      if (t) localStorage.setItem(this.TOKEN, t);
-      else localStorage.removeItem(this.TOKEN);
-    } catch { /* không lưu được: phiên chỉ sống trong tab này */ }
+      if (t) {
+        sessionStorage.setItem(this.TOKEN, t);
+        sessionStorage.setItem(this.SEEN, String(Date.now()));
+        localStorage.removeItem(this.TOKEN);   // dọn bản cũ nếu có
+      } else {
+        sessionStorage.removeItem(this.TOKEN);
+        sessionStorage.removeItem(this.SEEN);
+        localStorage.removeItem(this.TOKEN);
+      }
+    } catch { /* không lưu được: phiên chỉ sống trong trang này */ }
+  },
+
+  /**
+   * Gia hạn phiên. Gọi ở mỗi thao tác thật của người dùng và ở mỗi vòng kiểm định kỳ.
+   *
+   * Không gọi ở đây thì phiên chết sau 5 phút kể từ lúc đăng nhập, kể cả khi người học
+   * đang làm bài — đó là hành vi sai.
+   */
+  touch() {
+    try {
+      if (!sessionStorage.getItem(this.TOKEN)) return;
+      sessionStorage.setItem(this.SEEN, String(Date.now()));
+    } catch { /* không sao */ }
   },
 
   clear() {
@@ -157,6 +217,12 @@ const Accounts = {
     try {
       localStorage.removeItem(this.ME);
       localStorage.removeItem(this.SESSION);
+      /* Token đã bị `setToken('')` xoá ở trên; dòng này dọn nốt bản cũ nếu máy này từng
+         lưu token trong `localStorage` trước khi đổi sang `sessionStorage`. */
+      localStorage.removeItem(this.TOKEN);
+      try {
+        sessionStorage.removeItem(this.SEEN);
+      } catch { /* chế độ riêng tư chặn sessionStorage */ }
     } catch { /* không sao */ }
   },
 

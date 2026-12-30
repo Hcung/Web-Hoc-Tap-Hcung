@@ -128,6 +128,8 @@ function fmtTime(s) {
 /* ─────────────────────────────────────────────── điều hướng */
 
 function go(track, subject, stage) {
+  /* Gia hạn phiên ở mỗi lần chuyển màn: một cái bấm là một bằng chứng người học còn ngồi đó. */
+  if (typeof Accounts !== 'undefined' && Accounts.touch) Accounts.touch();
   Nav.tab = 'home';
   Nav.track = track || '';
   Nav.subject = subject || '';
@@ -138,6 +140,7 @@ function go(track, subject, stage) {
 
 /** Chuyển tab phụ: vinh danh, đấu trường, tiếng Anh, tiến độ. */
 function goTab(tab) {
+  if (typeof Accounts !== 'undefined' && Accounts.touch) Accounts.touch();
   Nav.tab = tab;
   Nav.track = '';
   Nav.subject = '';
@@ -156,7 +159,10 @@ function hashOf() {
   return p.join('/');
 }
 
-const TABS = ['board', 'arena', 'english', 'progress', 'gopy'];
+/* Các tab phụ mở được bằng hash. `progress` đã bỏ khỏi danh sách này vì nút của nó
+   đang ẩn (xem index.html). Muốn bật lại: thêm 'progress' vào đây VÀ bỏ `hidden` ở nút. */
+const TABS_HIDDEN = ['progress'];
+const TABS = ['board', 'arena', 'english', 'gopy'];
 
 function fromHash() {
   const raw = (location.hash || '#home').replace(/^#/, '');
@@ -627,6 +633,7 @@ function renderQuestion(card, q) {
 
 function answer(given) {
   if (State.answered || !State.question) return;
+  if (typeof Accounts !== 'undefined' && Accounts.touch) Accounts.touch();
   State.answered = true;
   clearInterval(window.__qt);
 
@@ -1116,6 +1123,10 @@ function renderExamPaper(box, subj) {
     const t = $('#exam-timer');
     if (!t) { clearInterval(window.__et); return; }
     t.textContent = fmtTime(Math.round((Date.now() - State.exam.started) / 1000));
+    /* Gia hạn phiên khi đang làm đề. Người học có thể ngồi nghĩ 10 phút một câu mà không
+       bấm gì — đá ra giữa bài là mất cả lượt làm. Đồng hồ đã chạy mỗi giây nên không tốn
+       thêm gì để gọi ở đây. */
+    if (typeof Accounts !== 'undefined' && Accounts.touch) Accounts.touch();
   }, 1000);
 }
 
@@ -1223,6 +1234,10 @@ function submitExam(btn) {
   root.appendChild(list);
 
   const act = el('div', 'paper-submit');
+  /* Số câu đã trả lời, đứng trước nút Nộp. Trên điện thoại thanh này chỉ cao 56px nên
+     chỉ đủ chỗ cho một con số — và đây là con số duy nhất học sinh cần trước khi bấm. */
+  const answered = qs.filter((q) => answers[q.id] && !String(answers[q.id]).includes('?')).length;
+  act.appendChild(el('span', 'submit-count', answered + '/' + qs.length + ' câu'));
   const again = el('button', 'btn primary', 'Đề khác');
   again.addEventListener('click', () => { State.exam = null; paint(false); });
   const board = el('button', 'btn', 'Bảng vinh danh');

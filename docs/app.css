@@ -3170,3 +3170,118 @@ body.printing-a4 .a4-sheet { box-shadow: none; }
   max-width: 68ch;
 }
 @media (pointer: coarse) { .res-explain summary { min-height: 44px; } }
+
+/* ══════════════════════════ thu gọn màn làm đề trên điện thoại ══
+ *
+ * Đo trên iPhone 12 (390×664 khung nhìn thật): ba khối dính chiếm 377px = 56,8% màn
+ * hình — thanh trên 65px, đầu đề 183px, thanh nộp 129px. Chỉ còn 287px cho câu hỏi,
+ * nên học sinh phải cuộn liên tục và mất chỗ đọc đề.
+ *
+ * Nguyên tắc: khối dính chỉ giữ thứ phải thấy **liên tục**. Mọi thứ khác đọc một lần
+ * rồi thôi thì để nó trôi theo trang.
+ */
+
+@media (max-width: 768px) {
+
+  /* ── đầu đề: một hàng 48px ─────────────────────────────────── */
+
+  .paper-head {
+    /* Dính sát thanh trên, không chừa khe 8px — khe đó là 8px màn hình bị mất */
+    top: calc(var(--hdr) + var(--sat));
+    margin-bottom: 10px;
+    /* Viền và bo góc của `.card` làm nó nặng hơn cần thiết khi chỉ còn một hàng */
+    border-radius: 0;
+    border-left: 0;
+    border-right: 0;
+  }
+  .paper-head.card { padding: 0 12px; }
+
+  .paper-head .card-h {
+    height: 48px;
+    margin: 0;
+    gap: 8px;
+    /* Không xuống dòng: một hàng, cắt chữ nếu dài */
+    flex-wrap: nowrap;
+  }
+  .paper-head .card-h h3 {
+    flex: 1 1 auto;
+    min-width: 0;
+    font-size: 0.9375rem;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  /* Dòng mô tả "Toán · 20 câu · Luyện tập" — đọc một lần là biết, không cần dính */
+  .paper-head .tiny { display: none; }
+  .paper-head .q-timer {
+    margin-left: 0; flex-shrink: 0;
+    font-size: 0.9375rem; font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+  .paper-head .btn.sm {
+    flex-shrink: 0;
+    height: 36px; min-height: 36px;
+    padding: 0 10px;
+    font-size: 0.9375rem;
+  }
+
+  /* ── thanh nộp: 56px + vùng an toàn ────────────────────────── */
+
+  .paper-submit {
+    /* Chỉ cao đúng một hàng nút; `calc` để iPhone có tai thỏ không bị che */
+    padding: 6px 0 calc(6px + var(--sab));
+    margin-top: 12px;
+    min-height: 0;
+    gap: 10px;
+    /* Nền đặc, không gradient mờ: chữ phía sau lọt qua làm nút khó đọc */
+    background: var(--bg);
+    border-top: 1px solid var(--line);
+    align-items: center;
+  }
+  .paper-submit .tiny { display: none; }
+  .paper-submit .btn {
+    height: 44px; min-height: 44px;
+    padding: 0 18px;
+    font-size: 1rem;
+  }
+  /* Đếm câu đã trả lời — một con số, đủ để biết còn bao nhiêu */
+  .paper-submit .submit-count {
+    margin-right: auto;
+    font-size: 0.9375rem;
+    font-weight: 600;
+    color: var(--txt-2);
+    font-variant-numeric: tabular-nums;
+    padding-left: 2px;
+  }
+
+  /* ── thẻ câu hỏi: bớt đệm, tăng chỗ đọc ────────────────────── */
+
+  .pq { padding: 12px; }
+  .pq-top { margin-bottom: 8px; }
+  .stem {
+    font-size: 1.0625rem;
+    line-height: 1.6;
+    margin-bottom: 10px;
+  }
+  .opts { gap: 6px; }
+  .opt {
+    padding: 10px 11px;
+    min-height: 48px;
+    gap: 10px;
+  }
+  .opt-key { width: 26px; height: 26px; }
+
+  /* ── thân đề: bớt khe giữa các câu ─────────────────────────── */
+  .paper-body { gap: 8px; }
+}
+
+/* Màn rất thấp (iPhone SE nằm ngang, hoặc trình duyệt có thanh địa chỉ lớn):
+   bỏ luôn đầu đề dính, chỉ giữ thanh nộp. */
+@media (max-width: 768px) and (max-height: 620px) {
+  .paper-head {
+    position: static;
+    margin-bottom: 8px;
+  }
+  .paper-head .card-h { height: 40px; }
+}

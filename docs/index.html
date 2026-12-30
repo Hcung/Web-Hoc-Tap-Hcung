@@ -57,7 +57,19 @@
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 20.5A2.5 2.5 0 0 1 6.5 18H20"/></svg>
         <span>Tiếng Anh</span>
       </button>
-      <button class="tab" data-go="progress" role="tab" aria-selected="false">
+      <!--
+        Tab Tiến độ: ẩn bằng `hidden`, KHÔNG xoá mã.
+
+        Lý do: người dùng nói hiện tại chưa cần, đợi vào giai đoạn ôn thi tốt nghiệp sẽ
+        làm lại theo phương án khác. Giữ hàm `renderProgress` và mọi dữ liệu, chỉ bỏ nút
+        khỏi thanh trên.
+
+        Hai chỗ phải sửa cùng lúc khi bật lại:
+          1. bỏ `hidden` ở nút này
+          2. thêm 'progress' lại vào mảng TABS trong app.js (nếu không, `#progress` trên
+             URL sẽ không mở được tab)
+      -->
+      <button class="tab" data-go="progress" role="tab" aria-selected="false" hidden>
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="m7 14 4-4 3 3 5-6"/></svg>
         <span>Tiến độ</span>
       </button>
