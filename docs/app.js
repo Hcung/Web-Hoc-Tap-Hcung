@@ -2044,8 +2044,12 @@ function renderProgress(root) {
 /**
  * Ngăn kéo tài khoản. Ba trạng thái: chưa có ai đăng nhập, đăng nhập, đăng ký.
  *
- * Đăng ký cần mã lớp vì hai lý do: gắn em vào đúng lớp để xếp hạng, và chặn người ngoài
- * tự tạo tài khoản rồi leo bảng.
+ * Đăng ký cần **tên lớp** (dạng `12A1`, `12C12`, `12D05`) vì hai lý do: gắn em vào đúng lớp
+ * để xếp hạng, và để thầy đọc bảng tài khoản là biết ai học lớp nào.
+ *
+ * Khác bản trước: không cần mã lớp do thầy phát. Học sinh gõ tên lớp của mình, hệ thống tự
+ * tạo lớp đó. Nhờ vậy thầy không phải nhớ tạo mã trước khi học sinh đăng ký — quên một lớp
+ * không còn làm cả lớp đó không vào được.
  */
 function openAccount(mode) {
   const sheet = $('#sheet-auth');
@@ -2108,7 +2112,7 @@ function openAccount(mode) {
     <label class="fld"><span>Mật khẩu</span>
       <input id="ac-p" type="password" autocomplete="current-password"></label>
     <button class="btn primary wide" id="ac-go">Đăng nhập</button>
-    <p class="tiny" style="margin-top:10px">Chưa có tài khoản? Bấm "Tạo tài khoản" — cần mã lớp.</p>`;
+    <p class="tiny" style="margin-top:10px">Chưa có tài khoản? Bấm "Tạo tài khoản".</p>`;
   panes.login = login;
   body.appendChild(login);
 
@@ -2137,10 +2141,6 @@ function openAccount(mode) {
   /* đăng ký */
   const reg = el('div');
   reg.hidden = (mode || 'login') !== 'register';
-  const hints = (typeof Accounts !== 'undefined' && Accounts.classes) ? Accounts.classes() : [];
-  const classHint = hints.length
-    ? ' · có: ' + hints.map((c) => c.code).slice(0, 6).join(', ')
-    : '';
   reg.innerHTML = `
     <label class="fld"><span>Tên đăng nhập</span>
       <input id="rg-u" autocomplete="username" maxlength="24" placeholder="3–24 ký tự, chữ thường"></label>
@@ -2148,8 +2148,9 @@ function openAccount(mode) {
       <input id="rg-p" type="password" autocomplete="new-password" placeholder="ít nhất 6 ký tự"></label>
     <label class="fld"><span>Tên hiển thị</span>
       <input id="rg-d" maxlength="24" placeholder="Ví dụ: Minh Anh"></label>
-    <label class="fld"><span>Mã lớp${esc(classHint)}</span>
-      <input id="rg-c" maxlength="8" placeholder="Hỏi thầy mã của lớp bạn" style="text-transform:uppercase"></label>
+    <label class="fld"><span>Lớp</span>
+      <input id="rg-c" maxlength="10" placeholder="12A1, 12C12, 12D05"
+             inputmode="text" autocapitalize="characters" style="text-transform:uppercase"></label>
     <button class="btn primary wide" id="rg-go">Tạo tài khoản</button>
     <p class="tiny" style="margin-top:10px">${(typeof Accounts !== 'undefined' && Accounts.offline)
       ? 'Máy chủ không phản hồi — tài khoản sẽ lưu trên máy này, không xếp hạng chung được.'
@@ -2439,9 +2440,6 @@ function gateLogin(body) {
 }
 
 function gateRegister(body) {
-  const hints = (typeof Accounts !== 'undefined' && Accounts.classes) ? Accounts.classes() : [];
-  const hint = hints.length ? ' · có: ' + hints.map((c) => c.code).slice(0, 6).join(', ') : '';
-
   const box = el('div');
   box.innerHTML = `
     <label class="fld"><span>Tên đăng nhập</span>
@@ -2450,8 +2448,9 @@ function gateRegister(body) {
       <input id="gr-p" type="password" autocomplete="new-password" placeholder="ít nhất 6 ký tự"></label>
     <label class="fld"><span>Tên hiển thị</span>
       <input id="gr-d" maxlength="24" placeholder="Ví dụ: Minh Anh"></label>
-    <label class="fld"><span>Mã lớp${esc(hint)}</span>
-      <input id="gr-c" maxlength="8" placeholder="hỏi thầy mã lớp" style="text-transform:uppercase"></label>
+    <label class="fld"><span>Lớp</span>
+      <input id="gr-c" maxlength="10" placeholder="12A1, 12C12, 12D05"
+             inputmode="text" autocapitalize="characters" style="text-transform:uppercase"></label>
     <button class="btn primary wide" id="gr-go">Gửi đăng ký</button>
     <p class="tiny" style="margin-top:10px">${(typeof Accounts !== 'undefined' && Accounts.offline)
       ? 'Máy chủ không phản hồi — tài khoản sẽ lưu trên máy này.'

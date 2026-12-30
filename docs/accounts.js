@@ -184,12 +184,26 @@ const Accounts = {
     }
     if (String(password || '').length < 6) throw new Error('mật khẩu ít nhất 6 ký tự');
 
-    if (this.offline) return this._registerLocal({ username: u, password, display, cls });
+    /*
+     * Kiểm tên lớp ngay tại client, trước khi gửi.
+     *
+     * Máy chủ cũng kiểm — nhưng bắt lỗi ở đây thì người dùng thấy ngay, không phải chờ một
+     * vòng mạng. Và thông báo viết cùng một câu ở cả hai nơi, nên không có chuyện client
+     * báo một đằng, server báo một nẻo.
+     */
+    const code = String(cls || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10);
+    if (!code) throw new Error('chưa nhập lớp — ví dụ 12A1, 12C12');
+    if (!code.startsWith('12')) throw new Error('tên lớp phải bắt đầu bằng 12 — ví dụ 12A1, 12C12');
+    if (!/^12[A-Z]{1,2}\d{1,3}$/.test(code)) {
+      throw new Error('tên lớp dạng 12A1, 12C12, 12D05 — chữ cái rồi số thứ tự');
+    }
+
+    if (this.offline) return this._registerLocal({ username: u, password, display, cls: code });
 
     const res = await fetch(this.api + '/api/quiz/auth/register', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username: u, password, display: String(display || '').trim(), cls: String(cls || '').toUpperCase() }),
+      body: JSON.stringify({ username: u, password, display: String(display || '').trim(), cls: code }),
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error || 'không đăng ký được');
@@ -197,7 +211,7 @@ const Accounts = {
     return {
       username: data.username || u,
       display: String(display || '').trim() || u,
-      cls: String(cls || '').toUpperCase(),
+      cls: code,
       pending: true,
       message: data.message || 'Đã gửi đăng ký. Thầy sẽ duyệt rồi em mới đăng nhập được.',
     };
@@ -381,8 +395,15 @@ const Accounts = {
 
   async _registerLocal({ username, password, display, cls }) {
     const db = this.db();
-    const code = String(cls || '').trim().toUpperCase();
-    if (code && !db.classes[code]) throw new Error('mã lớp không đúng — hỏi thầy mã của lớp bạn');
+    const code = String(cls || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10);
+    if (!code) throw new Error('chưa nhập lớp — ví dụ 12A1, 12C12');
+    if (!/^12[A-Z]{1,2}\d{1,3}$/.test(code)) {
+      throw new Error('tên lớp dạng 12A1, 12C12, 12D05 — chữ cái rồi số thứ tự');
+    }
+    /* Lớp chưa có thì tạo — học sinh gõ tên lớp của mình, không cần thầy phát mã trước. */
+    if (!db.classes[code]) {
+      db.classes[code] = { code, name: 'Lớp ' + code };
+    }
     if (db.users[username]) throw new Error('tên đăng nhập đã có người dùng');
 
     const salt = this.salt();
