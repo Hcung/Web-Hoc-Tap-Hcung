@@ -539,6 +539,10 @@ p { margin: 0; }
 .stage:active { transform: scale(.97); }
 .stage b { font-size: 1rem; font-weight: 600; }
 .stage span { font-size: 1rem; color: var(--txt-3); line-height: 1.45; }
+/* Tên bước và ghi chú phải là hai dòng riêng. Từng bị `b` + `span` nằm chung một ô lưới
+   khi có phần tử lạ chen vào, làm chữ đọc thành "Bài giảnghọc từng câu theo bài". */
+.stage > b, .stage > span { grid-column: 1; }
+.stage b { display: block; }
 .stage.on {
   border-color: var(--accent);
   background: color-mix(in oklab, var(--accent) 9%, var(--surface));
@@ -2570,6 +2574,10 @@ body.modded { overflow: hidden; }
   overflow: hidden;
   pointer-events: none;
   z-index: 1;
+  /* `.subj` và `.stage` dùng `display: grid`. Một `<i class="shine">` là con trực tiếp
+     sẽ chiếm một ô lưới và đẩy `b`+`span` xuống sai hàng — chữ dính vào nhau. `absolute`
+     đưa nó ra khỏi dòng lưới. */
+  grid-area: 1 / 1 / -1 / -1;
 }
 .subj > .shine::before,
 .stage > .shine::before {
@@ -2974,10 +2982,15 @@ body.modded { overflow: hidden; }
   width: 210mm;
   min-height: 297mm;
   max-width: 100%;
+  /* Đã có `box-sizing` nhưng ghi lại ở đây vì nó là điều kiện để `min-height: 297mm`
+     cộng với padding 14+18mm không đẩy thành 329mm — thiếu nó là mỗi tờ nở ra thành hai
+     trang trắng khi in. */
   box-sizing: border-box;
   padding: 14mm 16mm 18mm;
   background: #ffffff;
-  color: #111111;
+  /* Đen tuyền, không #111. Máy photocopy in chữ xám bằng cách rải điểm hạt (halftone);
+     #111 ở cỡ 11pt cho ra nét đứt quãng khi qua máy đểu. Đen tuyền thì chỉ có một mức. */
+  color: #000000;
   color-scheme: light;
   font-family: "Times New Roman", "Liberation Serif", Georgia, serif;
   font-size: 11pt;
@@ -2987,9 +3000,9 @@ body.modded { overflow: hidden; }
   border-radius: 2px;
   box-shadow: 0 20px 50px -24px rgba(0, 0, 0, .85), 0 0 0 1px rgba(0, 0, 0, .25);
   /* mọi phần tử con thừa hưởng màu này chứ không lấy từ :root của giao diện tối */
-  --txt: #111111;
-  --txt-2: #333333;
-  --txt-3: #555555;
+  --txt: #000000;
+  --txt-2: #1a1a1a;
+  --txt-3: #333333;
   --line: #cccccc;
   --surface: #ffffff;
   --card: #ffffff;
@@ -3050,8 +3063,11 @@ body.modded { overflow: hidden; }
 .a4-tf-t { }
 .a4-tf-h { width: 10mm; text-align: center; font-weight: 700; border-bottom: 1px solid #999; }
 .a4-tf-c {
-  width: 10mm; border: 1px solid #bbb; height: 6mm; background: #fff;
+  width: 10mm; border: 1px solid #999; height: 6mm; background: #fff;
 }
+/* Ô tích phải đậm hơn 1px: máy photocopy thiếu mực làm nét mảnh đứt quãng, và học sinh
+   tô vào ô không nhìn thấy khung. 1.4px ≈ 1pt. */
+.a4-tf-c { border-width: 1.4px; border-color: #000; }
 .a4-tf tbody td.a4-tf-c { border-left: 1px solid #bbb; border-right: 1px solid #bbb; }
 .a4-tf tbody tr:last-child td.a4-tf-c { border-bottom: 1px solid #bbb; }
 
@@ -3124,3 +3140,33 @@ body.modded { overflow: hidden; }
 #paper-print-area { display: none; }
 body.printing-a4 #paper-print-area { display: block; }
 body.printing-a4 .a4-sheet { box-shadow: none; }
+
+/* ── lời giải sau khi nộp đề ─────────────────────────────────
+ *
+ * Đóng sẵn: 80 câu nhân 3 dòng giải thích là một trang dài vô tận, và đọc lời giải câu 1
+ * khó hơn khi phải cuộn qua 79 cái khác. Mở cái nào đọc cái đó.
+ */
+.res-explain {
+  margin-top: 8px;
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+}
+.res-explain summary {
+  cursor: pointer; font-size: 0.9375rem; font-weight: 600;
+  color: var(--accent); padding: 6px 0; min-height: 32px;
+  display: flex; align-items: center; gap: 6px;
+  list-style: none;
+  transition: color var(--dur-fast) var(--ease-in-out);
+}
+.res-explain summary::-webkit-details-marker { display: none; }
+.res-explain summary::before {
+  content: \'▸\'; font-size: 0.875rem;
+  transition: transform var(--dur-fast) var(--ease-out-expo);
+}
+.res-explain[open] summary::before { transform: rotate(90deg); }
+.res-explain summary:hover { color: var(--accent-2); }
+.res-explain > p {
+  margin: 4px 0 0; font-size: 1rem; line-height: 1.65; color: var(--txt-2);
+  max-width: 68ch;
+}
+@media (pointer: coarse) { .res-explain summary { min-height: 44px; } }

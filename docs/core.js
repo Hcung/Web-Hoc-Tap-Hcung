@@ -239,7 +239,6 @@ const Progress = {
    * Trả về số điểm vừa cộng, hoặc 0 nếu hôm nay đã nhận.
    */
   loginBonus() {
-    const me = (typeof Accounts !== 'undefined') ? Accounts.current() : null;
     /* Đang online: máy chủ quyết định. Gọi ở đây chỉ để đồng bộ con số hiển thị;
        phần cộng thật nằm trong `handleLogin` của máy chủ. */
     if (me && me.server) return 0;

@@ -40,7 +40,7 @@ const TRACKS = {
     name: 'Ôn tập HK1',
     num: '01',
     tone: '#a78bfa',
-    desc: 'Học kỳ 1 lớp 12: bài giảng theo chương, ôn tập chương, rồi đề cơ bản và nâng cao.',
+    desc: 'Học kỳ 1: bài giảng theo chương, ôn tập chương, rồi đề cơ bản và nâng cao.',
     subjects: ['hoa', 'sinh', 'toan', 'vatly', 'su', 'dia'],
     term: 'hk1',
   },
@@ -48,12 +48,12 @@ const TRACKS = {
     name: 'Ôn tập HK2',
     num: '02',
     tone: '#4ade80',
-    desc: 'Học kỳ 2 lớp 12. Chỉ những câu đã xác định được thuộc HK2 mới vào đây.',
+    desc: 'Học kỳ 2. Chỉ những câu đã xác định được thuộc HK2 mới vào đây.',
     subjects: ['hoa', 'sinh', 'toan', 'vatly', 'su', 'dia'],
     term: 'hk2',
   },
   tonghop: {
-    name: 'Tổng hợp lớp 10–12',
+    name: 'Tổng hợp 10–12',
     num: '03',
     tone: '#60a5fa',
     desc: 'Toàn bộ ngân hàng, gồm cả câu chưa xác định được học kỳ. Ôn lại nền trước khi vào đề.',
@@ -1199,6 +1199,25 @@ function submitExam(btn) {
         <span class="badge ${d.ok ? 'ok' : 'bad'}">${d.ok ? 'Đúng' : 'Sai'}</span></div>
       <p class="tiny">Bạn trả lời: <b>${esc(d.given || '(bỏ trống)')}</b>
         · Đáp án: <b>${esc(d.q.answer)}</b></p>`;
+    /* Lời giải sau khi nộp. Trước đây màn kết quả chỉ nói đúng/sai và đáp án — học sinh
+       biết mình sai mà không biết vì sao, và đó là lý do rời web sang chỗ có thầy chữa.
+       Mọi câu trong ngân hàng đều có `explain`, nên chỗ này chỉ là chưa hiển thị.
+       Đóng sẵn, bấm mới mở: mở hết 80 câu một lúc thì trang kết quả dài vô tận và
+       đọc lời giải của câu 1 khó hơn. */
+    if (d.q.explain) {
+      const det = el('details', 'res-explain');
+      det.innerHTML = `<summary>Lời giải</summary>`;
+      const body = document.createElement('p');
+      body.textContent = d.q.explain;
+      det.appendChild(body);
+      if (d.q.formula) {
+        const f = el('div', 'formula');
+        f.textContent = d.q.formula;
+        det.appendChild(f);
+      }
+      row.appendChild(det);
+      typeset(det);
+    }
     list.appendChild(row);
   });
   root.appendChild(list);
