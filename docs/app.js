@@ -1182,10 +1182,49 @@ function renderBoard(root) {
     box.innerHTML = '';
 
     if (!rows.length) {
-      box.appendChild(el('div', 'empty',
-        '<h3>Chưa đọc được bảng</h3><p>Máy chủ đang khởi động lại. Bảng sẽ có sau lần tải kế tiếp — ' +
-        'điểm của em vẫn được giữ.</p>'));
-      return;
+      /* Không có mạng thì vẫn dựng được bảng: tài khoản lưu trên máy này có `points` và
+       * `best`, và `Progress` có điểm offline. Đây là dữ liệu thật, không phải số bịa —
+       * chỉ là nó chỉ biết những người đã từng đăng nhập trên chính máy này.
+       *
+       * Bục trống là thứ tệ nhất trong ba lựa chọn: người học mở tab Vinh danh và không
+       * thấy gì. Một bảng một người, ghi rõ "chỉ dữ liệu máy này", vẫn nói được điều gì đó.
+       */
+      const localRows = [];
+      try {
+        const db = Accounts.db();
+        Object.entries(db.users || {}).forEach(([u, rec]) => {
+          const disp = rec.display || u;
+          localRows.push({
+            username: u, display: disp, cls: rec.cls || '',
+            points: Number(rec.points) || 0,
+            best: Number(rec.best) || 0,
+            lessons: Number(rec.lessons) || 0,
+            rank: 0,
+          });
+        });
+      } catch { /* không đọc được sổ tài khoản máy: để trống */ }
+
+      /* Điểm offline của chính máy này cũng là điểm thật — cộng vào người đang đăng nhập,
+         nếu có. `Progress` giữ phần chưa gửi lên máy chủ. */
+      const localPts = Progress.state('').points;
+      if (me) {
+        const mine = localRows.find((r) => r.username === me.username);
+        if (mine) mine.points += localPts;
+        else localRows.push({ username: me.username, display: me.display || me.username,
+          cls: me.cls || '', points: localPts, best: 0, lessons: 0, rank: 0 });
+      }
+
+      if (!localRows.length) {
+        box.appendChild(el('div', 'empty',
+          '<h3>Chưa đọc được bảng</h3><p>Máy chủ đang khởi động lại, và máy này chưa có tài khoản nào được lưu. ' +
+          'Điểm của em vẫn được giữ.</p>'));
+        return;
+      }
+
+      localRows.sort((a, b) => b.points - a.points);
+      localRows.forEach((r, i) => { r.rank = i + 1; });
+      rows = localRows;
+      stale = 'local';
     }
 
     const bestPts = Math.max(1e-6, ...rows.map((r) => Number(r.points) || 0));
@@ -1278,12 +1317,15 @@ function renderBoard(root) {
         'Chưa đăng nhập. Đăng nhập để thấy thứ hạng của em và để lượt làm bài được tính.'));
     }
     if (stale) {
-      const when = stale ? new Date(stale) : null;
-      const label = when && !isNaN(when)
+      const local = stale === 'local';
+      const when = local ? null : new Date(stale);
+      const label = (when && !isNaN(when))
         ? when.toLocaleString('vi-VN', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
-        : 'lần trước';
+        : '';
       box.appendChild(el('p', 'tiny board-stale',
-        `Bảng đang hiện bản lưu lúc ${label} — máy chủ chưa trả lời.`));
+        local
+          ? 'Bảng dựng từ tài khoản lưu trên máy này — máy chủ chưa trả lời nên chưa gộp được cả lớp.'
+          : `Bảng đang hiện bản lưu lúc ${label} — máy chủ chưa trả lời.`));
     }
   };
 
