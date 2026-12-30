@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
+import crypto from "node:crypto";
 import { sendJson } from "../http/bodyParser.js";
 
 /**
@@ -42,11 +43,33 @@ export async function serveFile(res, file) {
     if (stat.isDirectory()) return serveFile(res, path.join(file, "index.html"));
     const ext = path.extname(file).toLowerCase();
     const buf = await fsp.readFile(file);
-    res.writeHead(200, {
+
+    /*
+     * `ETag` băm **nội dung**, không băm thời gian sửa.
+     *
+     * `no-cache` một mình đã đủ để trình duyệt hỏi lại mỗi lần, nhưng khi đó mỗi lần tải
+     * trang là một lần truyền toàn bộ `app.js` (57 KB) và `styles.css` (25 KB) qua mạng.
+     * Có ETag thì lần thứ hai nhận 304 với thân rỗng — nhanh như cache, đúng như không cache.
+     *
+     * Băm nội dung chứ không băm mtime: một số công cụ deploy giữ nguyên mtime khi thay
+     * nội dung, và ngược lại chạm vào tệp làm mtime đổi dù nội dung y nguyên.
+     */
+    const etag = '"' + crypto.createHash("sha1").update(buf).digest("hex").slice(0, 20) + '"';
+    const headers = {
       "Content-Type": MIME[ext] || "application/octet-stream",
-      "Content-Length": buf.length,
-      "Cache-Control": "no-cache",
-    });
+      "Cache-Control": "no-cache, must-revalidate",
+      "ETag": etag,
+    };
+
+    const inm = res.req?.headers?.["if-none-match"];
+    if (inm && inm.split(",").map((s) => s.trim()).includes(etag)) {
+      res.writeHead(304, headers);
+      res.end();
+      return true;
+    }
+
+    headers["Content-Length"] = buf.length;
+    res.writeHead(200, headers);
     res.end(buf);
     return true;
   } catch {
