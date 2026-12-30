@@ -2177,8 +2177,23 @@ function openAccount(mode) {
             <div style="font-size:28px;line-height:1;margin-bottom:10px">⏳</div>
             <h3 style="margin-bottom:6px">Đã gửi đăng ký</h3>
             <p class="tiny">Tài khoản <b>@${esc(u.username)}</b> đang chờ thầy duyệt.</p>
-            <p class="tiny" style="margin-top:8px">Khi được duyệt, em đóng bảng này rồi đăng nhập bình thường.</p>
+            <p class="tiny" style="margin-top:8px">Khi được duyệt, em quay lại đăng nhập.</p>
           </div>`;
+
+        /* Nút quay lại, cùng lý do với cổng: câu hướng dẫn phải có phương tiện để làm theo. */
+        const back = el('button', 'btn primary wide', '← Quay lại đăng nhập');
+        back.style.marginTop = '12px';
+        back.addEventListener('click', () => {
+          reg.hidden = true;
+          login.hidden = false;
+          $$('.seg-b', seg).forEach((x) => x.classList.toggle('active', x.textContent === 'Đăng nhập'));
+          const inp = $('#ac-u', login);
+          if (inp) inp.value = u.username;
+          const pw = $('#ac-p', login);
+          if (pw) pw.focus();
+        });
+        reg.appendChild(back);
+
         toast('Đã gửi đăng ký · chờ thầy duyệt', 'ok');
         return;
       }
@@ -2403,7 +2418,24 @@ function gateLogin(body) {
   ['gk-u', 'gk-p'].forEach((id) => {
     $('#' + id, box).addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
   });
-  setTimeout(() => { const i = $('#gk-u', box); if (i) i.focus(); }, 60);
+
+  /*
+   * Chỉ tự focus ô tên đăng nhập khi nó **còn trống**.
+   *
+   * Khi quay lại từ màn "đã gửi đăng ký", tên đã được điền sẵn và ý định là gõ mật khẩu —
+   * nhưng `setTimeout` cũ vẫn chạy sau 60ms và cướp focus về ô tên, buộc người dùng phải
+   * Tab một lần nữa. Điều kiện `!inp.value` là đủ để phân biệt hai trường hợp.
+   */
+  setTimeout(() => {
+    const i = $('#gk-u', box);
+    if (!i) return;
+    if (i.value) {
+      const pw = $('#gk-p', box);
+      if (pw) pw.focus();
+      return;
+    }
+    i.focus();
+  }, 60);
 }
 
 function gateRegister(body) {
@@ -2439,6 +2471,13 @@ function gateRegister(body) {
       });
 
       if (u.pending) {
+        /*
+         * Màn "đã gửi đăng ký" phải có đường quay lại.
+         *
+         * Bản trước báo "Duyệt xong thì quay lại đây đăng nhập" mà không có nút nào để quay
+         * lại — người dùng bị kẹt, phải tải lại cả trang. Câu hướng dẫn không có phương tiện
+         * để làm theo là một lỗi, không phải chi tiết nhỏ.
+         */
         body.innerHTML = `
           <div class="gate-done">
             <div class="gate-done-i">⏳</div>
@@ -2446,6 +2485,20 @@ function gateRegister(body) {
             <p class="tiny">Tài khoản <b>@${esc(u.username)}</b> đang chờ thầy duyệt.</p>
             <p class="tiny">Duyệt xong thì quay lại đây đăng nhập.</p>
           </div>`;
+
+        const back = el('button', 'btn primary wide', '← Quay lại đăng nhập');
+        back.style.marginTop = '16px';
+        back.addEventListener('click', () => {
+          /* Điền sẵn tên đăng nhập vừa tạo — người dùng không phải gõ lại, và không gõ sai. */
+          gatePane('login');
+          const inp = document.getElementById('gk-u');
+          if (inp) {
+            inp.value = u.username;
+            const pw = document.getElementById('gk-p');
+            if (pw) pw.focus();
+          }
+        });
+        body.appendChild(back);
         return;
       }
 
@@ -2525,6 +2578,19 @@ function boot() {
    *   2. có phiên → mở cổng, vẽ trang
    *   3. không có → dựng màn đăng nhập, **không vẽ gì cả**
    */
+  /*
+   * Dựng cổng NGAY, trước khi hỏi máy chủ.
+   *
+   * `Accounts.init()` chờ tối đa 3 giây (Render ngủ có thể lâu hơn). Nếu đợi nó xong mới
+   * dựng cổng thì suốt 3 giây đó người dùng thấy một trang trống chỉ có thanh tab — và nếu
+   * mạng chậm hơn, họ tưởng web hỏng.
+   *
+   * Dựng trước, rồi khi biết đã có phiên thì gỡ đi. Trường hợp có phiên sẵn: cổng nhấp nháy
+   * một nhịp rất ngắn — chấp nhận được, vì nó nhanh hơn nhiều so với 3 giây trống.
+   */
+  const hasLocal = typeof Accounts !== 'undefined' && !!Accounts.current();
+  if (!hasLocal) showGate('login');
+
   const ready = (typeof Accounts !== 'undefined')
     ? Accounts.init()
     : Promise.resolve({ online: false });
@@ -2534,13 +2600,23 @@ function boot() {
       const me = Accounts.current();
       const av = $('#avatar-initial');
       if (me && av) av.textContent = me.display.charAt(0).toUpperCase();
+
+      /* Cổng đã dựng trước đó: cập nhật lại dòng trạng thái mạng cho đúng sự thật. */
+      const net = document.getElementById('gate-net');
+      if (net) {
+        net.textContent = Accounts.offline
+          ? 'Máy chủ không phản hồi — đang dùng tài khoản lưu trên máy này.'
+          : 'Máy chủ đã kết nối. Điểm và bảng xếp hạng dùng chung.';
+        net.className = Accounts.offline ? 'warn' : 'ok';
+      }
     }
 
     if (!hasSession()) {
-      showGate();
+      if (!document.getElementById('gate')) showGate('login');
       return;
     }
 
+    closeGate();
     enterSite();
   });
 }
