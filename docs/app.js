@@ -3089,11 +3089,22 @@ function paintPoints(near) {
   const chip = $('#points-chip');
   if (!chip) return;
 
-  /* Khi đang online, con số đúng là con số máy chủ giữ — nó đã gồm cả phần cộng ngầm của
-     tài khoản tester. Đọc từ `Progress` sẽ hiện một con số thấp hơn thứ hạng thật, và
-     người học sẽ không hiểu vì sao mình đứng cao hơn điểm của chính mình. */
+  /* Số điểm hiển thị phải khớp với thứ hạng, và không được cộng hai lần.
+     `me.points` là điểm máy chủ — nó ĐÃ gồm mọi sự kiện đã gửi lên thành công.
+     `Progress.state('').points` là điểm đã cộng trên máy này — nó gồm cả phần chưa gửi.
+     Cộng thẳng hai số là tính trùng: lần trước hiện 0.41 + 0.37 = 0.78 trong khi bảng
+     xếp hạng ghi 0.41.
+     Phần chênh thật chỉ là những sự kiện còn nằm trong hàng đợi, chưa tới máy chủ. */
   const me = (typeof Accounts !== 'undefined') ? Accounts.current() : null;
-  const now = (me && me.server) ? round2((Number(me.points) || 0) + Progress.state('').points) : Progress.state('').points;
+  let now;
+  if (me && me.server) {
+    const pending = (typeof ServerSync !== 'undefined' && ServerSync.queue)
+      ? ServerSync.queue().reduce((a, e) => a + (Number(e.value) || 0), 0)
+      : 0;
+    now = round2((Number(me.points) || 0) + pending);
+  } else {
+    now = Progress.state('').points;
+  }
   chip.textContent = now.toFixed(2);
   paintWho();
 

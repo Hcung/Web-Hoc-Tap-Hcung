@@ -240,12 +240,7 @@ p { margin: 0; }
 .tab:nth-child(4) { animation-delay: 100ms; }
 .tab:nth-child(5) { animation-delay: 130ms; }
 .tab:nth-child(6) { animation-delay: 160ms; }
-@media (max-width: 700px) {
-  .tab span { display: none; }
-  .tab { padding: 0 13px; height: 44px; }
-  .tab svg { width: 18px; height: 18px; }
-}
-
+/* (đã bỏ) rule icon-only ở <=700px: ẩn chữ thì không chọn được tab */
 .topbar-right { margin-left: auto; display: flex; align-items: center; gap: 6px; }
 
 .chip {
@@ -3408,4 +3403,132 @@ body.printing-a4 .a4-sheet { box-shadow: none; }
   .paper-submit > * { pointer-events: auto; }
   /* Vung dem hai ben nut van cuon duoc, nen khong co cam giac "chet". */
   .paper-submit .btn { min-height: 44px; }
+}
+
+/* ── thanh tren: hai hang tren dien thoai ── */
+/*
+ * Học từ vatly12-quiz: nó không nhồi mọi thứ vào một hàng. Trên điện thoại,
+ * thương hiệu và tài khoản ở hàng một, năm tab ở hàng hai — tab vẫn CÓ CHỮ.
+ *
+ * Trước đây mọi thứ nằm một hàng 65px, và dưới 700px chữ trong tab bị ẩn, nên
+ * mỗi tab chỉ còn ~29px bề ngang: không đủ để bấm, và không đủ để đoán nghĩa.
+ */
+@media (max-width: 768px) {
+  .topbar-inner {
+    flex-wrap: wrap;
+    height: auto;
+    padding-block: 8px;
+    row-gap: 6px;
+    gap: 8px;
+  }
+
+  /* Hàng 1: thương hiệu bên trái, tên + điểm bên phải. */
+  .brand {
+    order: 1;
+  }
+  .brand-txt i {
+    display: none;   /* "Web Học Tập" — một lần đọc là biết, không cần lặp */
+  }
+  .brand-txt b {
+    font-size: 1rem;
+  }
+  .brand-mark svg {
+    width: 18px;
+    height: 18px;
+  }
+
+  .topbar-right {
+    order: 2;
+    margin-left: auto;
+  }
+  .who {
+    max-width: none;
+    padding: 3px 4px 3px 8px;
+    gap: 6px;
+    min-height: 36px;
+  }
+  .who-main b {
+    max-width: 10ch;
+    font-size: 0.9375rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .who-main i {
+    display: none;
+  }
+  .who .chip {
+    min-width: 42px;
+    height: 30px;
+    padding: 0 8px;
+    font-size: 0.9375rem;
+  }
+
+  /* Hàng 2: năm tab, có chữ, cuộn ngang được. */
+  .tabs {
+    order: 3;
+    flex: 1 0 100%;
+    width: 100%;
+    gap: 4px;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    scroll-snap-type: x proximity;
+  }
+  .tabs::-webkit-scrollbar {
+    display: none;
+  }
+  .tab {
+    flex: 0 0 auto;
+    height: 38px;
+    padding: 0 12px;
+    gap: 6px;
+    font-size: 0.875rem;
+    white-space: nowrap;
+    scroll-snap-align: start;
+  }
+  .tab span {
+    display: inline;   /* trả lại chữ — đây là cả lý do của bản sửa này */
+  }
+  .tab svg {
+    width: 15px;
+    height: 15px;
+    flex-shrink: 0;
+  }
+  /* Vệt mờ bên phải để thấy còn tab nữa mà cuộn. */
+  .tabs {
+    mask-image: linear-gradient(90deg, #000 88%, transparent 100%);
+    -webkit-mask-image: linear-gradient(90deg, #000 88%, transparent 100%);
+  }
+}
+
+/* ── siết hai hàng: ghi đè pointer:coarse ── */
+/*
+ * `@media (pointer: coarse)` đặt `.brand{min-height:46px}`, `.who{min-height:44px}` và
+ * `.tab{height:46px}` cho ngón tay. Đúng cho một hàng, nhưng khi thanh tách thành hai
+ * hàng thì ba con số đó cộng lại thành 109px — cao hơn cả bản một hàng cũ (65px).
+ *
+ * Ở đây hai hàng là chủ ý, nên phải hạ từng hàng xuống:
+ *   padding 6 + 6 = 12 | hàng 1 = 36 | row-gap 4 | hàng 2 = 34  =>  86px
+ * Vẫn giữ ngưỡng chạm 34px cho tab (rộng >=73px nên dễ bấm hơn nút vuông 44px),
+ * và 36px cho nút tài khoản.
+ */
+@media (max-width: 768px) {
+  .topbar-inner {
+    padding-block: 6px;
+    row-gap: 4px;
+  }
+  .brand {
+    min-height: 36px;
+    padding-block: 0;
+  }
+  .who {
+    min-height: 36px;
+  }
+  .tab {
+    height: 34px;
+  }
+  .tabs {
+    padding-bottom: 0;
+  }
 }
