@@ -8,9 +8,69 @@ import { readJsonBody, sendJson, sendText } from "../http/bodyParser.js";
  * Một tệp, theo khuôn `adminStream.js` của VuaLụi: các route cùng chia sẻ cách đọc trạng
  * thái, nên tách ra sẽ chỉ nhân bản phần khung. Mỗi khối dưới đây là một tài nguyên.
  */
-export function createAdminStream({ state, docsDir, dataDir, feedbackDir, listFeedback, stats, tunnelPath }) {
+export function createAdminStream({ state, docsDir, dataDir, feedbackDir, listFeedback, stats, tunnelPath, remote = null }) {
   return async function handleAdmin(req, res, pathname, url) {
     const name = pathname.slice("/api/admin/".length);
+
+    /*
+     * Lớp học giờ thuộc máy chủ tài khoản ở Render, không thuộc tệp `admin-state.json`.
+     *
+     * Bản cũ ghi lớp vào đây, và không ai đọc lại: web học tập hỏi `/api/quiz/auth/classes`
+     * trên Render, còn máy này trả một danh sách khác. Hai danh sách cùng tồn tại nghĩa là
+     * thầy tạo một lớp rồi học sinh không đăng ký được bằng mã đó — mà lỗi lại im lặng.
+     *
+     * Nên máy này chỉ chuyển tiếp. Ghi thì từ chối kèm lý do, vì ghi vào tệp cục bộ sẽ
+     * đúng là cái lỗi im lặng đó, chỉ ở dạng tệ hơn: bảng quản trị báo thành công.
+     */
+    if (name === "classes" || name.startsWith("classes/")) {
+      if (!remote || !remote.base) {
+        sendJson(res, 503, {
+          ok: false,
+          error: "Chưa cấu hình địa chỉ máy chủ tài khoản. Đặt HCUNG_API hoặc sửa docs/config.js.",
+        }, req);
+        return;
+      }
+
+      if (name === "classes" && req.method === "GET") {
+        try {
+          /* Render gói miễn phí ngủ sau 15 phút; đánh thức mất 30–50 giây. Không có timeout
+             thì `fetch` treo, và bảng quản trị nhà treo theo — người dùng thấy một tab quay
+             mãi không có lý do. 8 giây rồi trả 504 kèm lời giải thích là hành vi đúng. */
+          const r = await fetch(remote.base + "/api/quiz/auth/classes", {
+            cache: "no-store",
+            signal: AbortSignal.timeout(8000),
+          });
+          if (!r.ok) {
+            /* 404 ở đây thường có nghĩa bản Render chưa có route tài khoản (chưa deploy).
+               Đọc thân như JSON sẽ ném và biến một thông báo rõ thành một lỗi mơ hồ. */
+            sendJson(res, 502, {
+              ok: false,
+              error: `Máy chủ tài khoản trả ${r.status} cho /api/quiz/auth/classes.`,
+              remote: remote.base,
+            }, req);
+            return;
+          }
+          const data = await r.json();
+          sendJson(res, 200, { rows: data.classes || [], remote: remote.base }, req);
+        } catch (err) {
+          const timedOut = err.name === "TimeoutError" || /abort/i.test(err.message || "");
+          sendJson(res, timedOut ? 504 : 502, {
+            ok: false,
+            error: timedOut
+              ? "Máy chủ tài khoản không trả lời trong 8 giây (Render có thể đang khởi động). Thử lại sau ~1 phút."
+              : "Không gọi được máy chủ: " + err.message,
+            remote: remote.base,
+          }, req);
+        }
+        return;
+      }
+
+      sendJson(res, 409, {
+        ok: false,
+        error: "Lớp được tạo trên máy chủ tài khoản. Mở " + remote.base + "/admin, tab TÀI KHOẢN.",
+      }, req);
+      return;
+    }
 
     /* ── tổng quan ── */
     if (name === "stats" && req.method === "GET") {
@@ -95,7 +155,7 @@ export function createAdminStream({ state, docsDir, dataDir, feedbackDir, listFe
       return;
     }
 
-    /* ── lớp ── */
+    /* ── lớp: chuyển tiếp lên máy chủ tài khoản (xem khối đầu tệp) ── */
     if (name === "classes" && req.method === "GET") {
       const s = state.read();
       const rows = Object.values(s.classes || {}).sort((a, b) => a.code.localeCompare(b.code));

@@ -565,7 +565,17 @@ function answer(given) {
   typeset(fb);
 
   const got = Progress.finishLesson(q.subject, q.topic);
-  if (got > 0) toast('+' + got.toFixed(2) + ' điểm · xong bài', 'ok');
+  if (got > 0) {
+    toast('+' + got.toFixed(2) + ' điểm · xong bài', 'ok');
+    /* Đẩy lên máy chủ với id ổn định: cùng một bài luôn sinh cùng một id, nên gửi lại sau
+       khi mất mạng không cộng hai lần. */
+    ServerSync.push({
+      id: 'lesson:' + q.subject + ':' + q.topic,
+      kind: 'lesson',
+      subject: q.subject,
+      value: got,
+    });
+  }
 
   const act = el('div', 'q-actions');
   const next = el('button', 'btn primary', 'Câu khác cùng bài');
@@ -933,6 +943,16 @@ function submitExam(btn) {
   /* điểm đua top */
   const gain = Progress.addBoardPoints(paper.subject, outOf10, paper.tier);
 
+  /* Một đề chỉ được tính một lần lên bảng của máy chủ, dù làm lại bao nhiêu lượt: id gắn
+     với `paper.id`, không với lượt làm. Làm lại để lấy điểm cao hơn là chuyện bình thường;
+     cày điểm bằng cách làm đi làm lại một đề thì không. */
+  ServerSync.push({
+    id: 'paper:' + paper.id,
+    kind: 'paper',
+    subject: paper.subject,
+    value: outOf10,
+  }, { best: st.best });
+
   const root = $('#view');
   root.innerHTML = '';
   root.appendChild(el('div', 'sect-title', '<h2>Kết quả</h2>'));
@@ -980,29 +1000,41 @@ function submitExam(btn) {
 
 function renderBoard(root) {
   root.appendChild(el('div', 'sect-title',
-    '<h2>Bảng vinh danh</h2><span class="sub">theo lớp và toàn bộ người dùng trên máy này</span>'));
+    '<h2>Bảng vinh danh</h2><span class="sub">xếp theo điểm tích luỹ</span>'));
 
   const me = (typeof Accounts !== 'undefined') ? Accounts.current() : null;
   const myClass = me ? Accounts.classOf(me) : null;
 
-  const seg = el('div', 'seg');
+  /* Offline: không bịa số. Một bảng xếp hạng trống nói thật rằng chưa đọc được, còn một
+     bảng chỉ có mỗi tên mình thì nói dối rằng mình đang đứng đầu. */
+  if (typeof Accounts === 'undefined' || Accounts.offline) {
+    root.appendChild(el('div', 'empty',
+      '<h3>Không đọc được bảng xếp hạng</h3>' +
+      '<p>Máy chủ đang không phản hồi. Điểm vẫn được lưu trên máy này và sẽ gửi lên khi có mạng.</p>'));
+    return;
+  }
+
   const tabs = [];
   if (myClass) tabs.push(['class', 'Lớp ' + myClass.name]);
   tabs.push(['all', 'Toàn bộ']);
 
+  const seg = el('div', 'seg');
   const box = el('div');
   let current = tabs[0][0];
 
-  const paintRows = () => {
+  const paintRows = async () => {
     box.innerHTML = '';
+    box.appendChild(el('p', 'tiny', 'đang tải…'));
 
     const rows = current === 'class'
-      ? Accounts.boardOfClass(me.cls)
-      : Accounts.boardAll();
+      ? await Accounts.boardOfClass(me ? me.cls : '')
+      : await Accounts.boardAll();
+
+    box.innerHTML = '';
 
     if (!rows.length) {
       box.appendChild(el('div', 'empty',
-        '<h3>Chưa có ai</h3><p>Làm một đề là có tên trong bảng.</p>'));
+        '<h3>Chưa có ai</h3><p>Làm một đề là có tên trong bảng — sau khi thầy duyệt tài khoản.</p>'));
       return;
     }
 
@@ -1014,12 +1046,11 @@ function renderBoard(root) {
       row.style.animationDelay = (i * 22) + 'ms';
       row.style.animation = 'fadeUp var(--dur-base) var(--ease-out-expo) both';
       row.innerHTML = `
-        <span class="row-rank">${i + 1}</span>
+        <span class="row-rank">${r.rank || i + 1}</span>
         <span class="row-av">${esc((r.display || '?').charAt(0).toUpperCase())}</span>
         <span class="row-name">${esc(r.display)}
-          ${r.className ? `<span class="tiny"> · ${esc(r.className)}</span>` : ''}
           ${mine ? '<span class="tiny"> · bạn</span>' : ''}</span>
-        <span class="row-meta">${r.lessons ?? ''}${r.lessons ? ' bài · ' : ''}${(r.best || 0).toFixed(2)}/10</span>
+        <span class="row-meta">${r.lessons ? r.lessons + ' bài · ' : ''}${((r.best || 0)).toFixed(2)}/10</span>
         <span class="row-pts">${(r.points || 0).toFixed(2)}</span>`;
       list.appendChild(row);
     });
@@ -1027,7 +1058,7 @@ function renderBoard(root) {
 
     if (!me) {
       box.appendChild(el('p', 'tiny',
-        'Chưa đăng nhập — bảng này gồm tài khoản trên máy này. Đăng nhập để thấy thứ hạng của em.'));
+        'Chưa đăng nhập. Đăng nhập để thấy thứ hạng của em và để lượt làm bài được tính.'));
     }
   };
 
@@ -1185,13 +1216,25 @@ function finishSprint() {
   head.innerHTML = `<div class="result-score">${score}<span>đ</span></div>
     <div class="result-meta">
       <p><b>${correct}/${s.questions.length}</b> câu đúng · ${fmtTime(elapsed)}</p>
-      <p class="tiny">Lưu trên máy này, không gửi đi đâu.</p>
+      <p class="tiny">${typeof Accounts !== 'undefined' && !Accounts.offline
+        ? 'Đã gửi điểm lần đấu lên máy chủ.' : 'Lưu trên máy này, không gửi đi đâu.'}</p>
     </div>`;
   root.appendChild(head);
 
   /* điểm vinh danh cho lượt đấu */
   const gain = Progress.addBoardPoints(s.subject, score / 12, 'sprint');
   if (gain > 0) root.appendChild(el('p', 'tiny', `+${gain.toFixed(2)} điểm vinh danh`));
+
+  /* Lượt đấu cũng được tính, nhưng id có `at` nên mỗi lượt là một sự kiện riêng — cày
+     đấu trường vẫn cộng điểm, đó là thiết kế của đấu trường, không phải lỗi. */
+  if (gain > 0) {
+    ServerSync.push({
+      id: 'sprint:' + s.subject + ':' + (p.sprints[p.sprints.length - 1].at || Date.now()),
+      kind: 'sprint',
+      subject: s.subject,
+      value: gain,
+    });
+  }
 
   const act = el('div', 'paper-submit');
   const again = el('button', 'btn primary', 'Xem bảng');
@@ -1771,8 +1814,13 @@ function openAccount(mode) {
       Progress.data = null;
       closeAccount();
       paint();
+      paintPoints();
+      ServerSync.resume();
       toast('Chào ' + u.display, 'ok');
     } catch (e) {
+      /* `pending` là trường hợp thật và hay gặp: học sinh vừa đăng ký xong, thầy chưa duyệt.
+         Thông báo phải khác hẳn "sai mật khẩu" — nếu không em sẽ tưởng mình gõ sai và thử
+         lại mười lần. */
       authMsg(e.message);
       btn.disabled = false;
       btn.textContent = 'Đăng nhập';
@@ -1782,6 +1830,10 @@ function openAccount(mode) {
   /* đăng ký */
   const reg = el('div');
   reg.hidden = (mode || 'login') !== 'register';
+  const hints = (typeof Accounts !== 'undefined' && Accounts.classes) ? Accounts.classes() : [];
+  const classHint = hints.length
+    ? ' · có: ' + hints.map((c) => c.code).slice(0, 6).join(', ')
+    : '';
   reg.innerHTML = `
     <label class="fld"><span>Tên đăng nhập</span>
       <input id="rg-u" autocomplete="username" maxlength="24" placeholder="3–24 ký tự, chữ thường"></label>
@@ -1789,10 +1841,12 @@ function openAccount(mode) {
       <input id="rg-p" type="password" autocomplete="new-password" placeholder="ít nhất 6 ký tự"></label>
     <label class="fld"><span>Tên hiển thị</span>
       <input id="rg-d" maxlength="24" placeholder="Ví dụ: Minh Anh"></label>
-    <label class="fld"><span>Mã lớp</span>
+    <label class="fld"><span>Mã lớp${esc(classHint)}</span>
       <input id="rg-c" maxlength="8" placeholder="Hỏi thầy mã của lớp bạn" style="text-transform:uppercase"></label>
     <button class="btn primary wide" id="rg-go">Tạo tài khoản</button>
-    <p class="tiny" style="margin-top:10px">Không cần email, không số điện thoại, không ngày sinh.</p>`;
+    <p class="tiny" style="margin-top:10px">${(typeof Accounts !== 'undefined' && Accounts.offline)
+      ? 'Máy chủ không phản hồi — tài khoản sẽ lưu trên máy này, không xếp hạng chung được.'
+      : 'Đăng ký xong thầy duyệt mới đăng nhập được. Không cần email, không số điện thoại.'}</p>`;
   panes.register = reg;
   body.appendChild(reg);
 
@@ -1807,11 +1861,27 @@ function openAccount(mode) {
         display: $('#rg-d', reg).value,
         cls: $('#rg-c', reg).value,
       });
-      Accounts.setSession(u.username);
+
+      /* Đăng ký KHÔNG tự đăng nhập. Máy chủ trả `pending`, và người học phải thấy rõ việc
+         tiếp theo là chờ — không phải thử đăng nhập lại ngay rồi tưởng web hỏng. */
+      if (u.pending) {
+        reg.innerHTML = `
+          <div class="card" style="text-align:center;padding:18px 14px">
+            <div style="font-size:28px;line-height:1;margin-bottom:10px">⏳</div>
+            <h3 style="margin-bottom:6px">Đã gửi đăng ký</h3>
+            <p class="tiny">Tài khoản <b>@${esc(u.username)}</b> đang chờ thầy duyệt.</p>
+            <p class="tiny" style="margin-top:8px">Khi được duyệt, em đóng bảng này rồi đăng nhập bình thường.</p>
+          </div>`;
+        toast('Đã gửi đăng ký · chờ thầy duyệt', 'ok');
+        return;
+      }
+
       Progress.data = null;
       closeAccount();
       paint();
-      toast('Đã tạo tài khoản · lớp ' + u.cls, 'ok');
+      paintPoints();
+      ServerSync.resume();
+      toast('Đã tạo tài khoản · lớp ' + (u.cls || '—'), 'ok');
     } catch (e) {
       authMsg(e.message);
       btn.disabled = false;
@@ -1886,7 +1956,12 @@ let lastPoints = null;
 function paintPoints(near) {
   const chip = $('#points-chip');
   if (!chip) return;
-  const now = Progress.state('').points;
+
+  /* Khi đang online, con số đúng là con số máy chủ giữ — nó đã gồm cả phần cộng ngầm của
+     tài khoản tester. Đọc từ `Progress` sẽ hiện một con số thấp hơn thứ hạng thật, và
+     người học sẽ không hiểu vì sao mình đứng cao hơn điểm của chính mình. */
+  const me = (typeof Accounts !== 'undefined') ? Accounts.current() : null;
+  const now = (me && me.server) ? Number(me.points) || 0 : Progress.state('').points;
   chip.textContent = now.toFixed(2);
 
   /* phát hiện điểm tăng để chạy hiệu ứng — không chạy khi mới tải trang */
@@ -1920,6 +1995,20 @@ function boot() {
     const me = Accounts.current();
     const initial = $('#avatar-initial');
     if (me && initial) initial.textContent = me.display.charAt(0).toUpperCase();
+
+    /* Kết nối máy chủ sau khi trang đã vẽ xong.
+
+       `init()` chờ tối đa 3 giây, nên không được nằm trên đường tới màn hình đầu tiên:
+       học sinh mở web lúc Render đang ngủ sẽ nhìn màn hình trắng ba giây. Gọi sau `paint()`,
+       và khi có kết quả thì chỉ vá lại phần phụ thuộc (tên, điểm, chế độ offline). */
+    Accounts.init().then(async () => {
+      const cur = Accounts.current();
+      const av = $('#avatar-initial');
+      if (cur && av) av.textContent = cur.display.charAt(0).toUpperCase();
+      paintPoints();
+      if (!Accounts.offline) ServerSync.resume();
+      if (State.view === 'board') paint(false);
+    });
   }
   initScrollShadow();
 

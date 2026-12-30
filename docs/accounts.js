@@ -1,36 +1,333 @@
 /*
-  Hcung · Tài khoản, lớp và bảng xếp hạng
+  Hcung · Tài khoản học sinh
 
-  ## Vì sao có lớp
+  ## Thay đổi lớn so với bản trước
 
-  Một bảng xếp hạng toàn trường chỉ có nghĩa khi có đủ người. Với một lớp 40 em thì nó có
-  nghĩa ngay từ ngày đầu: em biết mình đứng thứ mấy trong lớp mình. Nên lớp là đơn vị đầu
-  tiên, và bảng xếp hạng có hai tầng — trong lớp, và toàn bộ những người cùng dùng web.
+  Bản trước lưu tài khoản trong `localStorage`: mỗi máy một danh sách riêng, không ai kiểm
+  duyệt được, và xoá cache là mất hết. Bản này nói chuyện với máy chủ.
 
-  ## Tài khoản
+  Nhưng web này chạy trên GitHub Pages và **phải** chạy được khi máy chủ im lặng — một buổi
+  tối mất mạng không được làm cả lớp không học được. Nên có hai đường:
 
-  Đăng ký bằng tên đăng nhập, mật khẩu, tên hiển thị và **mã lớp**. Ba thông tin, không có
-  email, không số điện thoại, không ngày sinh. Mã lớp do thầy tạo và phát — nó vừa gắn em
-  vào đúng lớp, vừa chặn người ngoài tự vào.
+    có máy chủ   → mọi thao tác đi qua `/api/quiz/auth/*`, token giữ trong localStorage
+    không có     → rơi về chế độ cũ, lưu tại máy, ghi rõ trên giao diện
 
-  Mật khẩu được băm bằng PBKDF2-SHA256 (Web Crypto, 210.000 vòng). Không có server giữ
-  mật khẩu, nhưng nếu để nguyên văn trong `localStorage` thì một script lạ trên trang cũng
-  đọc được — băm làm việc đó vô nghĩa.
+  `offline` là cờ cho biết đang ở đường nào. Giao diện đọc nó để nói thật với người học
+  thay vì giả vờ đã lưu lên mạng.
 
-  ## Nơi lưu
+  ## Đăng ký không còn tự vào
 
-  `localStorage`, một khoá `hcung_accounts_v1`. Ai dùng máy này thì thấy tài khoản trên máy
-  này. Đó là giới hạn thật của một web không server, và nó được nói rõ trong giao diện thay
-  vì để người dùng tự phát hiện.
+  Đăng ký xong tài khoản ở trạng thái `pending`. Chỉ khi thầy duyệt trên bảng quản trị thì
+  `login` mới trả token. Đây là điểm khác biệt cốt lõi so với bản cũ, và là thứ người dùng
+  phải hiểu ngay từ màn đăng ký — nên thông báo nói thẳng "chờ thầy duyệt".
 */
 'use strict';
 
 const Accounts = {
-  KEY: 'hcung_accounts_v1',
-  SESSION: 'hcung_session_v1',
-  ITER: 210000,
+  KEY: 'hcung_accounts_v1',       // kho tài khoản cũ, chỉ đọc để di trú
+  SESSION: 'hcung_session_v1',    // phiên cũ
+  TOKEN: 'hcung_token_v1',        // token máy chủ cấp
+  ME: 'hcung_me_v1',              // bản sao hồ sơ, để mở trang là có tên ngay
+  CFG: 'hcung_server_v1',         // địa chỉ máy chủ đã chốt
 
+  ITER: 210000,
+  api: '',
+  offline: true,
   _db: null,
+  _me: null,
+
+  /* ─────────────────────────────────────────────── khởi tạo */
+
+  /**
+   * Chốt địa chỉ máy chủ và thử một lần gọi nhẹ.
+   *
+   * `window.HCUNG_API` do `config.js` đặt. Không có nó thì mọi thứ chạy offline — đó là
+   * mặc định đúng cho bản trên GitHub khi thầy chưa cấu hình gì.
+   */
+  async init() {
+    const cfg = (typeof window !== 'undefined' && (window.HCUNG_API || window.HCUNG_ADMIN)) || '';
+    this.api = String(cfg).replace(/\/$/, '');
+
+    if (!this.api) {
+      this.offline = true;
+      return { online: false };
+    }
+
+    try {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 3000);
+      const res = await fetch(this.api + '/api/quiz/auth/classes', {
+        signal: ctrl.signal,
+        cache: 'no-store',
+      });
+      clearTimeout(timer);
+      if (!res.ok) throw new Error('máy chủ trả ' + res.status);
+      const data = await res.json();
+      this.offline = false;
+      this._classes = Array.isArray(data.classes) ? data.classes : [];
+
+      /* Có token thì hỏi lại hồ sơ: token có thể đã chết vì bị khoá hoặc bị từ chối. */
+      const token = this.token();
+      if (token) await this.refresh();
+      return { online: true };
+    } catch {
+      this.offline = true;
+      return { online: false };
+    }
+  },
+
+  /** Hỏi lại hồ sơ từ máy chủ. Trả `null` và xoá token nếu token đã chết. */
+  async refresh() {
+    const token = this.token();
+    if (!token || this.offline) return this._me;
+    try {
+      const res = await fetch(this.api + '/api/quiz/auth/session', {
+        headers: { 'x-account-token': token },
+        cache: 'no-store',
+      });
+      if (res.status === 401) {
+        this.clear();
+        return null;
+      }
+      if (!res.ok) return this._me;
+      const data = await res.json();
+      if (data?.account) {
+        this._me = data.account;
+        try {
+          localStorage.setItem(this.ME, JSON.stringify(data.account));
+        } catch { /* hết chỗ: hồ sơ chỉ là bản sao, không sao */ }
+      }
+      return this._me;
+    } catch {
+      return this._me;
+    }
+  },
+
+  /* ─────────────────────────────────────────────── token và phiên */
+
+  token() {
+    try {
+      return localStorage.getItem(this.TOKEN) || '';
+    } catch {
+      return '';
+    }
+  },
+
+  setToken(t) {
+    try {
+      if (t) localStorage.setItem(this.TOKEN, t);
+      else localStorage.removeItem(this.TOKEN);
+    } catch { /* không lưu được: phiên chỉ sống trong tab này */ }
+  },
+
+  clear() {
+    this.setToken('');
+    this._me = null;
+    try {
+      localStorage.removeItem(this.ME);
+      localStorage.removeItem(this.SESSION);
+    } catch { /* không sao */ }
+  },
+
+  /**
+   * Người đang đăng nhập.
+   *
+   * Trả về object có `username`, `display`, `cls`, `points` — cùng hình dạng với bản cũ,
+   * để `core.js` và `app.js` không phải sửa. Khác một chỗ: `points` ở đây là điểm **của
+   * máy chủ** khi đang online, và `Progress` không được ghi đè lên nó.
+   */
+  current() {
+    if (this._me) return this._localShape(this._me);
+    try {
+      const raw = JSON.parse(localStorage.getItem(this.ME) || 'null');
+      if (raw && raw.username) {
+        this._me = raw;
+        return this._localShape(raw);
+      }
+    } catch { /* hỏng: coi như chưa đăng nhập */ }
+    return null;
+  },
+
+  /** Chuyển hồ sơ máy chủ sang hình dạng mà phần còn lại của web đang dùng. */
+  _localShape(me) {
+    return {
+      username: me.username,
+      display: me.display || me.username,
+      cls: me.cls || '',
+      points: Number(me.points) || 0,
+      lessons: Number(me.lessons) || 0,
+      papers: Number(me.papers) || 0,
+      best: Number(me.best) || 0,
+      server: true,
+      status: me.status || 'approved',
+    };
+  },
+
+  /* ─────────────────────────────────────────────── lớp */
+
+  classes() {
+    return Array.isArray(this._classes) ? this._classes : [];
+  },
+
+  classOf(user) {
+    if (!user || !user.cls) return null;
+    const c = this.classes().find((x) => x.code === user.cls);
+    return c || { code: user.cls, name: 'Lớp ' + user.cls };
+  },
+
+  /* ─────────────────────────────────────────────── đăng ký */
+
+  async register({ username, password, display, cls }) {
+    const u = String(username || '').trim().toLowerCase();
+    if (!/^[a-z0-9_]{3,24}$/.test(u)) {
+      throw new Error('tên đăng nhập 3–24 ký tự, chỉ chữ thường, số và gạch dưới');
+    }
+    if (String(password || '').length < 6) throw new Error('mật khẩu ít nhất 6 ký tự');
+
+    if (this.offline) return this._registerLocal({ username: u, password, display, cls });
+
+    const res = await fetch(this.api + '/api/quiz/auth/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: u, password, display: String(display || '').trim(), cls: String(cls || '').toUpperCase() }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || 'không đăng ký được');
+
+    return {
+      username: data.username || u,
+      display: String(display || '').trim() || u,
+      cls: String(cls || '').toUpperCase(),
+      pending: true,
+      message: data.message || 'Đã gửi đăng ký. Thầy sẽ duyệt rồi em mới đăng nhập được.',
+    };
+  },
+
+  /* ─────────────────────────────────────────────── đăng nhập */
+
+  async login(username, password) {
+    const u = String(username || '').trim().toLowerCase();
+    if (!u) throw new Error('chưa nhập tên đăng nhập');
+
+    if (this.offline) return this._loginLocal(u, password);
+
+    const res = await fetch(this.api + '/api/quiz/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: u, password }),
+    });
+    const data = await res.json().catch(() => ({}));
+
+    if (!res.ok) {
+      /* 403 có `status` riêng để giao diện phân biệt "chờ duyệt" với "sai mật khẩu" —
+         hai chuyện rất khác nhau với người đang đứng trước màn hình. */
+      const err = new Error(data.error || 'không đăng nhập được');
+      err.code = data.status || (res.status === 403 ? 'pending' : 'bad_credentials');
+      throw err;
+    }
+
+    this.setToken(data.token);
+    this._me = data.account || null;
+    try {
+      localStorage.setItem(this.ME, JSON.stringify(this._me || {}));
+    } catch { /* không sao */ }
+
+    return this._localShape(this._me || { username: u, display: u });
+  },
+
+  logout() {
+    const token = this.token();
+    if (token && !this.offline) {
+      /* Không chờ: token là HMAC không trạng thái, máy chủ chỉ ghi log. */
+      fetch(this.api + '/api/quiz/auth/logout', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-account-token': token },
+        body: '{}',
+      }).catch(() => {});
+    }
+    this.clear();
+  },
+
+  /* ─────────────────────────────────────────────── gửi điểm */
+
+  /**
+   * Đẩy một lô sự kiện điểm lên máy chủ.
+   *
+   * `id` phải **ổn định cho cùng một sự kiện** — sinh từ nội dung, không từ thời điểm.
+   * Gửi lại sau khi mất mạng là chuyện bình thường, và máy chủ chống cộng trùng bằng id.
+   * Nếu id đổi mỗi lần gọi thì mất mạng rồi thử lại sẽ cộng hai lần, và học sinh được
+   * điểm miễn phí vì wifi kém.
+   */
+  async pushProgress({ events, lessons, papers, best }) {
+    if (this.offline || !this.token()) return null;
+    try {
+      const res = await fetch(this.api + '/api/quiz/auth/progress', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-account-token': this.token() },
+        body: JSON.stringify({ events: events || [], lessons, papers, best }),
+      });
+      if (res.status === 401) {
+        this.clear();
+        return null;
+      }
+      if (!res.ok) return null;
+      const data = await res.json();
+      if (data && Number.isFinite(data.points)) {
+        this._me = { ...(this._me || {}), ...data };
+        try {
+          localStorage.setItem(this.ME, JSON.stringify(this._me));
+        } catch { /* không sao */ }
+      }
+      return data;
+    } catch {
+      return null;
+    }
+  },
+
+  /* ─────────────────────────────────────────────── bảng xếp hạng */
+
+  /** Bảng theo lớp, đọc từ máy chủ. Offline thì trả rỗng — không bịa số. */
+  async boardOfClass(code) {
+    if (this.offline) return [];
+    try {
+      const res = await fetch(this.api + '/api/quiz/auth/board?cls=' + encodeURIComponent(code || ''), {
+        cache: 'no-store',
+      });
+      if (!res.ok) return [];
+      const data = await res.json();
+      return Array.isArray(data.rows) ? data.rows : [];
+    } catch {
+      return [];
+    }
+  },
+
+  async boardAll() {
+    if (this.offline) return [];
+    try {
+      const res = await fetch(this.api + '/api/quiz/auth/board?limit=200', { cache: 'no-store' });
+      if (!res.ok) return [];
+      const data = await res.json();
+      return Array.isArray(data.rows) ? data.rows : [];
+    } catch {
+      return [];
+    }
+  },
+
+  async classSummary() {
+    if (this.offline) return [];
+    try {
+      const res = await fetch(this.api + '/api/quiz/auth/classes-board', { cache: 'no-store' });
+      if (!res.ok) return [];
+      const data = await res.json();
+      return Array.isArray(data.rows) ? data.rows : [];
+    } catch {
+      return [];
+    }
+  },
+
+  /* ═══════════════════════════════════════════════ chế độ cũ (localStorage)
+     Giữ nguyên để web vẫn học được khi máy chủ im lặng. Không có duyệt ở đây — đó là
+     giới hạn thật của chế độ offline, và giao diện nói rõ. */
 
   db() {
     if (this._db) return this._db;
@@ -54,17 +351,9 @@ const Accounts = {
     }
   },
 
-  /* ─────────────────────────────────────────────── băm mật khẩu */
-
-  /**
-   * PBKDF2-SHA256. `crypto.subtle` chỉ có trong secure context — trên `file://` nó không
-   * tồn tại, nên có đường lùi rõ ràng thay vì ném lỗi giữa form đăng ký.
-   */
   async hash(password, salt) {
     const enc = new TextEncoder();
     if (!globalThis.crypto?.subtle) {
-      /* Không có Web Crypto: băm nhẹ, chỉ để không lưu nguyên văn. Ghi rõ trong tài liệu
-         rằng đường này yếu hơn — nó chỉ xảy ra khi mở bằng file://. */
       let h = 0;
       const s = salt + password;
       for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
@@ -81,9 +370,6 @@ const Accounts = {
 
   salt() {
     const a = new Uint8Array(12);
-    /* Gọi qua `globalThis.crypto.getRandomValues(a)`, không tách hàm ra khỏi object.
-       Tách ra rồi gọi riêng làm mất `this`, và trình duyệt ném "Illegal invocation" —
-       đăng ký sẽ hỏng ở mọi máy. */
     const c = globalThis.crypto;
     if (c && typeof c.getRandomValues === 'function') {
       c.getRandomValues(a);
@@ -93,54 +379,17 @@ const Accounts = {
     return [...a].map((b) => b.toString(16).padStart(2, '0')).join('');
   },
 
-  /* ─────────────────────────────────────────────── lớp */
-
-  /** Tạo lớp, trả về mã lớp để thầy phát cho học sinh. */
-  createClass(name, code) {
+  async _registerLocal({ username, password, display, cls }) {
     const db = this.db();
-    const c = (code || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
-    if (c.length < 4) throw new Error('mã lớp phải có ít nhất 4 ký tự');
-    if (db.classes[c]) throw new Error('mã lớp đã tồn tại');
-    db.classes[c] = {
-      code: c,
-      name: String(name || '').trim() || ('Lớp ' + c),
-      created: new Date().toISOString(),
-    };
-    this.save();
-    return db.classes[c];
-  },
-
-  classes() {
-    return Object.values(this.db().classes).sort((a, b) => a.code.localeCompare(b.code));
-  },
-
-  classOf(user) {
-    const db = this.db();
-    return user && user.cls ? db.classes[user.cls] || null : null;
-  },
-
-  /* ─────────────────────────────────────────────── tài khoản */
-
-  async register({ username, password, display, cls }) {
-    const db = this.db();
-    const u = String(username || '').trim().toLowerCase();
-
-    if (!/^[a-z0-9_]{3,24}$/.test(u)) {
-      throw new Error('tên đăng nhập 3–24 ký tự, chỉ chữ thường, số và gạch dưới');
-    }
-    if (String(password || '').length < 6) throw new Error('mật khẩu ít nhất 6 ký tự');
-
     const code = String(cls || '').trim().toUpperCase();
-    if (!db.classes[code]) throw new Error('mã lớp không đúng — hỏi thầy mã của lớp bạn');
-
-    if (db.users[u]) throw new Error('tên đăng nhập đã có người dùng');
+    if (code && !db.classes[code]) throw new Error('mã lớp không đúng — hỏi thầy mã của lớp bạn');
+    if (db.users[username]) throw new Error('tên đăng nhập đã có người dùng');
 
     const salt = this.salt();
     const pass = await this.hash(password, salt);
-
-    db.users[u] = {
-      username: u,
-      display: String(display || '').trim() || u,
+    db.users[username] = {
+      username,
+      display: String(display || '').trim() || username,
       salt,
       pass,
       cls: code,
@@ -148,102 +397,26 @@ const Accounts = {
       role: 'student',
     };
     this.save();
-    return db.users[u];
+    return db.users[username];
   },
 
-  async login(username, password) {
-    const db = this.db();
-    const u = String(username || '').trim().toLowerCase();
-    const user = db.users[u];
+  async _loginLocal(username, password) {
+    const user = this.db().users[username];
     if (!user) throw new Error('sai tên đăng nhập hoặc mật khẩu');
-
     const got = await this.hash(password, user.salt);
     if (got !== user.pass) throw new Error('sai tên đăng nhập hoặc mật khẩu');
 
-    this.setSession(u);
-    return user;
-  },
-
-  setSession(username) {
+    this._me = {
+      username: user.username,
+      display: user.display,
+      cls: user.cls,
+      points: 0,
+      status: 'approved',
+    };
     try {
-      localStorage.setItem(this.SESSION, JSON.stringify({
-        u: username, at: new Date().toISOString(),
-      }));
-    } catch { /* hết chỗ: phiên không lưu, vẫn dùng được trong tab này */ }
-  },
-
-  current() {
-    let s = null;
-    try {
-      s = JSON.parse(localStorage.getItem(this.SESSION) || 'null');
-    } catch {
-      s = null;
-    }
-    if (!s || !s.u) return null;
-    return this.db().users[s.u] || null;
-  },
-
-  logout() {
-    try { localStorage.removeItem(this.SESSION); } catch { /* không sao */ }
-  },
-
-  /* ─────────────────────────────────────────────── bảng xếp hạng */
-
-  /**
-   * Xếp hạng trong một lớp.
-   *
-   * Điểm lấy từ `Progress.board()` — cùng nguồn với bảng vinh danh của chính người học, nên
-   * hai nơi không thể lệch nhau.
-   */
-  boardOfClass(code) {
-    const db = this.db();
-    const rows = [];
-    for (const u of Object.values(db.users)) {
-      if (u.cls !== code) continue;
-      const p = Progress.state(u.username);
-      rows.push({
-        username: u.username,
-        display: u.display,
-        cls: u.cls,
-        points: p.points,
-        best: p.best,
-        lessons: p.lessons,
-      });
-    }
-    return rows.sort((a, b) => b.points - a.points || b.best - a.best);
-  },
-
-  /** Xếp hạng toàn bộ người dùng trên máy này, gom theo lớp. */
-  boardAll() {
-    const db = this.db();
-    const rows = [];
-    for (const u of Object.values(db.users)) {
-      const p = Progress.state(u.username);
-      rows.push({
-        username: u.username,
-        display: u.display,
-        cls: u.cls,
-        className: db.classes[u.cls]?.name || u.cls,
-        points: p.points,
-        best: p.best,
-      });
-    }
-    return rows.sort((a, b) => b.points - a.points || b.best - a.best);
-  },
-
-  /** Đếm theo lớp, cho bảng tổng quan. */
-  classSummary() {
-    const db = this.db();
-    return this.classes().map((c) => {
-      const members = Object.values(db.users).filter((u) => u.cls === c.code);
-      const total = members.reduce((n, u) => n + Progress.state(u.username).points, 0);
-      return {
-        code: c.code,
-        name: c.name,
-        members: members.length,
-        points: Math.round(total * 100) / 100,
-        average: members.length ? Math.round((total / members.length) * 100) / 100 : 0,
-      };
-    }).sort((a, b) => b.points - a.points);
+      localStorage.setItem(this.ME, JSON.stringify(this._me));
+      localStorage.setItem(this.SESSION, JSON.stringify({ u: username, at: new Date().toISOString() }));
+    } catch { /* không sao */ }
+    return this._localShape(this._me);
   },
 };

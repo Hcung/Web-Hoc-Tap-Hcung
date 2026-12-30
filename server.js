@@ -1,4 +1,5 @@
 import http from "node:http";
+import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -41,6 +42,19 @@ const state = createStateStore(STATE_FILE);
 const listFeedback = createFeedbackReader({ feedbackDir: FEEDBACK_DIR });
 const stats = createStatsReader({ docsDir: DOCS });
 
+/* Địa chỉ máy chủ tài khoản (Render). Đọc từ `docs/config.js` để chỉ có một nguồn sự thật:
+   sửa một dòng ở đó là cả web lẫn bảng quản trị cùng trỏ đúng chỗ. */
+function remoteBase() {
+  if (process.env.HCUNG_API) return String(process.env.HCUNG_API).replace(/\/$/, "");
+  try {
+    const src = fs.readFileSync(CONFIG_JS, "utf8");
+    const m = src.match(/window\.HCUNG_API\s*=\s*['"]([^'"]+)['"]/);
+    return m ? m[1].replace(/\/$/, "") : "";
+  } catch {
+    return "";
+  }
+}
+
 const streams = {
   admin: createAdminStream({
     state,
@@ -50,6 +64,7 @@ const streams = {
     listFeedback,
     stats,
     tunnelPath: CONFIG_JS,
+    remote: { base: remoteBase() },
   }),
 
   feedback: createFeedbackStream({ feedbackDir: FEEDBACK_DIR }),
