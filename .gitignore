@@ -33,3 +33,8 @@ desktop.ini
 /docs/data/bank.json
 /public/terminal.html
 
+
+# sao luu tam khi gan hoc ky
+/docs/data/*.bak
+/docs/data/*.bak2
+/docs/data/*.before-term

@@ -35,26 +35,37 @@ const State = {
 };
 
 const TRACKS = {
+  hk1: {
+    name: 'Ôn tập HK1',
+    num: '01',
+    tone: '#a78bfa',
+    desc: 'Học kỳ 1 lớp 12: bài giảng theo chương, ôn tập chương, rồi đề cơ bản và nâng cao.',
+    subjects: ['hoa', 'sinh', 'toan', 'vatly', 'su', 'dia'],
+    term: 'hk1',
+  },
   hk2: {
     name: 'Ôn tập HK2',
-    num: '01',
+    num: '02',
     tone: '#4ade80',
-    desc: 'Học kỳ 2 của lớp 12: bài giảng theo chương, ôn tập chương, rồi đề cơ bản và nâng cao.',
-    subjects: ['hoa', 'sinh', 'toan', 'vatly'],
+    desc: 'Học kỳ 2 lớp 12. Chỉ những câu đã xác định được thuộc HK2 mới vào đây.',
+    subjects: ['hoa', 'sinh', 'toan', 'vatly', 'su', 'dia'],
+    term: 'hk2',
   },
   tonghop: {
     name: 'Tổng hợp lớp 10–12',
-    num: '02',
+    num: '03',
     tone: '#60a5fa',
-    desc: 'Kiến thức cả ba năm, gom theo chuyên đề để ôn lại nền trước khi vào đề.',
+    desc: 'Toàn bộ ngân hàng, gồm cả câu chưa xác định được học kỳ. Ôn lại nền trước khi vào đề.',
     subjects: ['toan', 'vatly', 'hoa', 'sinh', 'anh', 'su', 'dia'],
+    term: '',
   },
   tn: {
     name: 'Đề tốt nghiệp',
-    num: '03',
+    num: '04',
     tone: '#ffb454',
-    desc: 'Tạo đề ngẫu nhiên từ ngân hàng câu hỏi, đảo vị trí đáp án, chấm và tính điểm đua top.',
+    desc: 'Tạo đề ngẫu nhiên từ toàn bộ ngân hàng, đảo vị trí đáp án, chấm và tính điểm đua top.',
     subjects: ['hoa', 'sinh', 'toan', 'vatly'],
+    term: '',
   },
 };
 
@@ -267,14 +278,25 @@ function renderSubjects(root) {
   const grid = el('div', 'subj-grid');
   t.subjects.forEach((id) => {
     const s = Progress.state(id);
-    const lessons = Data.topicsOf(id).length;
+    /*
+     * Đếm theo học kỳ, không đếm toàn bộ. Trước đây ô môn ghi "12 bài" trong khi lộ trình
+     * HK2 chỉ có 0 câu HK2 — con số đó chỉ đúng khi mở Tổng hợp, còn ở HK1/HK2 nó nói dối.
+     */
+    const counts = Data.termCounts(id);
+    const inTerm = t.term ? (t.term === 'hk1' ? counts.hk1 : counts.hk2) : counts.hk1 + counts.hk2 + counts.none;
+    const lessons = t.term ? Data.topicsOfTerm(id, t.term).length : Data.topicsOf(id).length;
+
     const b = el('button', 'subj');
+    const warn = (t.term && inTerm === 0)
+      ? '<span class="subj-warn">chưa có câu cho học kỳ này</span>'
+      : '';
     b.innerHTML = `
       <div class="subj-top">
         <span class="subj-dot" style="background:${shue(id)}22;color:${shue(id)}">${esc(sname(id)[0])}</span>
         <span class="subj-name">${esc(sname(id))}</span>
       </div>
-      <div class="subj-meta">${lessons} bài · ${s.best.toFixed(2)}/10 cao nhất</div>
+      <div class="subj-meta">${inTerm} câu · ${lessons} chủ đề · ${s.best.toFixed(2)}/10</div>
+      ${warn}
       <div class="bar"><i style="width:${Math.min(100, (s.best / 8.5) * 100)}%"></i></div>`;
     b.addEventListener('click', () => go(Nav.track, id, Nav.track === 'tn' ? 'basic' : 'lesson'));
     grid.appendChild(b);
@@ -391,12 +413,23 @@ function renderStagePicker(box) {
 /* ─────────────────────────────────────────────── bài giảng / ôn chương */
 
 function renderLessonStage(box, subj, stage) {
-  const topics = Data.topicsOf(subj);
+  /*
+   * Lọc theo học kỳ của lộ trình đang mở.
+   *
+   * Trong HK1/HK2 chỉ hiện chương có câu thuộc học kỳ đó — đây là chỗ sửa đúng cái người
+   * dùng báo: "bài này tôi thi HK1 rồi mà nó nằm trong HK2". Trong Tổng hợp và Đề tốt
+   * nghiệp thì hiện tất cả, vì hai lộ trình đó cố ý gom cả ba năm.
+   */
+  const track = TRACKS[Nav.track] || {};
+  const term = track.term || '';
+  const topics = term ? Data.topicsOfTerm(subj, term) : Data.topicsOf(subj);
 
   if (!topics.length) {
+    const counts = Data.termCounts(subj);
     box.appendChild(el('div', 'empty',
-      `<h3>Môn ${esc(sname(subj))} chưa chia bài</h3>
-       <p>Ngân hàng câu hỏi không có chương nào cho môn này. Chuyển sang Đề tốt nghiệp để làm đề.</p>`));
+      `<h3>Môn ${esc(sname(subj))} chưa có câu cho ${esc(track.name || 'lộ trình này')}</h3>
+       <p>Ngân hàng hiện có ${counts.hk1} câu HK1, ${counts.hk2} câu HK2 và ${counts.none} câu chưa xác định được học kỳ.
+       Mở lộ trình Tổng hợp để làm toàn bộ, hoặc chờ thầy phân loại thêm.</p>`));
     return;
   }
 
@@ -421,8 +454,16 @@ function renderLessonStage(box, subj, stage) {
 }
 
 function openLesson(subj, topic) {
-  const pool = Data.bank().filter((x) => x.subject === subj && x.topic === topic);
-  if (!pool.length) { toast('Bài này chưa có câu', 'bad'); return; }
+  /*
+   * Chọn câu trong **đúng học kỳ** của lộ trình đang mở. Thiếu bước lọc này thì mở bài từ
+   * HK1 vẫn có thể bốc trúng câu HK2 cùng tên chủ đề — và người học nhận câu chưa học.
+   */
+  const track = TRACKS[Nav.track] || {};
+  const term = track.term || '';
+  const pool = Data.bank().filter((x) =>
+    x.subject === subj && x.topic === topic && (!term || x.term === term)
+  );
+  if (!pool.length) { toast('Bài này chưa có câu cho học kỳ đang chọn', 'bad'); return; }
 
   const q = pool[Math.floor(Math.random() * pool.length)];
   State.question = q;

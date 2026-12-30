@@ -67,4 +67,40 @@ const Data = {
     }
     return [...seen.entries()].map(([topic, n]) => ({ topic, n }));
   },
+
+  /**
+   * Chủ đề của một môn, **lọc theo học kỳ**.
+   *
+   * `term` rỗng nghĩa là câu không gán được học kỳ (chủ đề chỉ ghi "Phần 1", "Đề 1 (HV)").
+   * Những câu đó **không** vào lộ trình HK1 hay HK2 — chúng chỉ nằm ở Tổng hợp và Đề tốt
+   * nghiệp. Đó là hành vi đúng: thà không xếp còn hơn xếp bừa rồi học sinh ôn nhầm chương.
+   */
+  topicsOfTerm(subject, term) {
+    const seen = new Map();
+    for (const q of this.bank()) {
+      if (q.subject !== subject) continue;
+      if (term && q.term !== term) continue;
+      const t = (q.topic || '').trim();
+      if (!t) continue;
+      seen.set(t, (seen.get(t) || 0) + 1);
+    }
+    return [...seen.entries()].map(([topic, n]) => ({ topic, n }));
+  },
+
+  /** Đếm câu theo học kỳ, cho một môn hoặc toàn bộ. */
+  termCounts(subject) {
+    const out = { hk1: 0, hk2: 0, none: 0 };
+    for (const q of this.bank()) {
+      if (subject && q.subject !== subject) continue;
+      if (q.term === 'hk1') out.hk1 += 1;
+      else if (q.term === 'hk2') out.hk2 += 1;
+      else out.none += 1;
+    }
+    return out;
+  },
+
+  /** Câu luyện tập của một môn + học kỳ — dùng cho chế độ bài giảng. */
+  questionsFor(subject, term) {
+    return this.bank().filter((q) => q.subject === subject && (!term || q.term === term));
+  },
 };

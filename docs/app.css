@@ -386,6 +386,22 @@ p { margin: 0; }
 .subj-name { font-size: 13px; font-weight: 500; }
 .subj-meta { font-size: 10.5px; color: var(--txt-3); }
 
+/* Cảnh báo "chưa có câu cho học kỳ này" trên ô môn.
+   Dùng màu cảnh báo chứ không phải lỗi: môn vẫn mở được, chỉ là học kỳ đang chọn chưa có
+   câu nào — người học cần biết trước khi bấm vào rồi thấy trống. */
+.subj-warn {
+  display: inline-block;
+  margin-top: 4px;
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: .03em;
+  color: var(--warn, #ffb454);
+  background: rgba(255, 180, 84, .1);
+  border: 1px solid rgba(255, 180, 84, .28);
+  border-radius: 3px;
+  padding: 1px 5px;
+}
+
 /* ── bốn bước ───────────────────────────────────────────────── */
 
 .stages { display: grid; gap: 10px; margin-bottom: 18px; }
