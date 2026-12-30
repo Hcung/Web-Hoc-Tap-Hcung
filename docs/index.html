@@ -18,6 +18,8 @@
 </head>
 <body>
 
+<div class="aurora" aria-hidden="true"><i></i><i></i><i></i></div>
+
 <header class="topbar">
   <div class="wrap topbar-inner">
     <a class="brand" href="#" data-go="home">
@@ -59,11 +61,25 @@
 
     <div class="topbar-right">
       <div class="chip" id="points-chip" title="Điểm của bạn">0.00</div>
+      <button class="avatar-btn" id="avatar-btn" aria-label="Tài khoản"><span id="avatar-initial">?</span></button>
     </div>
   </div>
 </header>
 
 <main class="wrap main" id="view"></main>
+
+
+<!-- ngăn kéo tài khoản: đăng nhập, đăng ký, xem hồ sơ -->
+<div class="sheet" id="sheet-auth" hidden>
+  <div class="sheet-scrim" data-close></div>
+  <div class="sheet-card" role="dialog" aria-modal="true" aria-labelledby="auth-title">
+    <button class="sheet-x" data-close aria-label="Đóng">&times;</button>
+    <h2 id="auth-title">Tài khoản</h2>
+    <p class="tiny" style="margin-bottom:12px">Điểm lưu trên máy này. Không email, không số điện thoại.</p>
+    <div id="auth-body"></div>
+    <div class="auth-msg" id="auth-msg" hidden></div>
+  </div>
+</div>
 
 <div class="toasts" id="toasts" aria-live="polite"></div>
 
@@ -73,6 +89,7 @@
 <script src="data/grammar.js"></script>
 <script src="data/exam-index.js"></script>
 <script src="data.js"></script>
+<script src="accounts.js"></script>
 <script src="core.js"></script>
 <script src="feedback.js"></script>
 <script src="config.js"></script>

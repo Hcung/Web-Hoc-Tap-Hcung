@@ -205,6 +205,104 @@ VIEWS.content = async function (root) {
   });
 };
 
+/* ── Lớp ────────────────────────────────────────────────────── */
+
+VIEWS.classes = async function (root) {
+  root.appendChild(el('div', 'sect-title',
+    '<h2>Lớp & tài khoản</h2><span class="sub">mã lớp để phát cho học sinh</span>'));
+
+  const box = el('div', 'grid');
+  root.appendChild(box);
+
+  /* cảnh báo thật: tài khoản nằm trên máy học sinh, không ở đây */
+  const note = el('section', 'card');
+  note.innerHTML = `
+    <div class="card-h"><h3>Cách hoạt động</h3></div>
+    <p class="tiny">Học sinh tạo tài khoản ngay trên máy của em ấy, bằng mã lớp do thầy đặt
+      ở dưới. Tài khoản và điểm nằm trong trình duyệt của em — không gửi lên máy này, không
+      có email hay số điện thoại. Vì vậy bảng ở đây đếm <b>mã lớp đã cấp</b>, không đếm
+      người đã đăng ký; muốn xem ai đăng ký thì mở trang chủ bằng chính máy của em ấy.</p>`;
+  box.appendChild(note);
+
+  /* tạo lớp */
+  const form = el('section', 'card');
+  form.innerHTML = `
+    <div class="card-h"><h3>Tạo mã lớp</h3></div>
+    <div class="grid cols">
+      <label class="fld"><span>Mã lớp (4–8 ký tự, chữ và số)</span>
+        <input id="cls-code" maxlength="8" placeholder="A1B2" style="text-transform:uppercase"></label>
+      <label class="fld"><span>Tên lớp</span>
+        <input id="cls-name" maxlength="30" placeholder="12A1"></label>
+    </div>
+    <button class="btn primary" id="cls-add">Tạo lớp</button>
+    <p class="tiny" id="cls-msg" style="margin-top:10px"></p>`;
+  box.appendChild(form);
+
+  const msg = $('#cls-msg', form);
+
+  $('#cls-add', form).addEventListener('click', async () => {
+    const code = $('#cls-code', form).value.trim();
+    const name = $('#cls-name', form).value.trim();
+    try {
+      const r = await api('/api/admin/classes', { method: 'POST', body: { code, name } });
+      msg.textContent = 'Đã tạo · mã ' + r.class.code + ' — phát cho học sinh lớp ' + r.class.name;
+      msg.style.color = 'var(--ok)';
+      $('#cls-code', form).value = '';
+      $('#cls-name', form).value = '';
+      refreshClasses();
+    } catch (e) {
+      msg.textContent = e.message.replace(/^"/, '').replace(/"$/, '');
+      msg.style.color = 'var(--bad)';
+    }
+  });
+
+  /* danh sách */
+  const list = el('section', 'card');
+  list.innerHTML = '<div class="card-h"><h3>Mã lớp đã cấp</h3></div>';
+  const body = el('div');
+  body.id = 'cls-list';
+  list.appendChild(body);
+  box.appendChild(list);
+
+  const refreshClasses = async () => {
+    const host = $('#cls-list');
+    if (!host) return;
+    host.innerHTML = '<div class="skel" style="height:60px"></div>';
+    try {
+      const r = await api('/api/admin/classes');
+      host.innerHTML = '';
+      if (!r.rows.length) {
+        host.appendChild(el('p', 'tiny', 'Chưa có mã lớp nào. Tạo một mã rồi phát cho học sinh.'));
+        return;
+      }
+      r.rows.forEach((c) => {
+        const row = el('div', 'row');
+        row.innerHTML = `
+          <span class="row-av">${esc(c.code.charAt(0))}</span>
+          <span class="row-name"><b>${esc(c.code)}</b>
+            <span class="tiny"> · ${esc(c.name)}</span></span>
+          <span class="row-meta">${new Date(c.created).toLocaleDateString('vi-VN')}</span>`;
+        const del = el('button', 'btn sm ghost', 'Xoá');
+        del.addEventListener('click', async () => {
+          if (!confirm('Xoá mã lớp ' + c.code + '? Học sinh đã đăng ký bằng mã này vẫn giữ '
+            + 'tài khoản trên máy của em ấy.')) return;
+          await api('/api/admin/classes/' + encodeURIComponent(c.code), { method: 'DELETE' });
+          refreshClasses();
+        });
+        row.appendChild(del);
+        host.appendChild(row);
+      });
+      host.appendChild(el('p', 'tiny',
+        'Phát mã cho học sinh. Các em mở tab Tài khoản trên web, chọn "Tạo tài khoản", '
+        + 'điền tên đăng nhập, mật khẩu, tên hiển thị và mã này.'));
+    } catch (e) {
+      host.innerHTML = `<p class="tiny">Không đọc được: ${esc(e.message)}</p>`;
+    }
+  };
+
+  refreshClasses();
+};
+
 /* ── Dữ liệu ────────────────────────────────────────────────── */
 
 VIEWS.data = function (root) {

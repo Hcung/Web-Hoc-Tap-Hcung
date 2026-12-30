@@ -26,11 +26,23 @@ const Progress = {
   KEY: 'hcung_progress_v2',
   DEVICE_KEY: 'hcung_device_v1',
 
+  /**
+   * Khoá lưu trữ, tách theo người dùng.
+   *
+   * Trên máy dùng chung của lớp, một khoá chung nghĩa là hai học sinh thấy điểm của nhau —
+   * và bảng vinh danh cộng dồn công của người khác vào tên mình. Đăng nhập thì khoá có tên
+   * người dùng; chưa đăng nhập thì dùng khoá cũ, để dữ liệu đã có không mất.
+   */
+  storageKey() {
+    const who = (typeof Accounts !== 'undefined') ? Accounts.current() : null;
+    return who ? this.KEY + ':' + who.username : this.KEY;
+  },
+
   load() {
     if (this.data) return this.data;
     let raw = null;
     try {
-      raw = JSON.parse(localStorage.getItem(this.KEY) || 'null');
+      raw = JSON.parse(localStorage.getItem(this.storageKey()) || 'null');
     } catch {
       raw = null;
     }
@@ -61,7 +73,7 @@ const Progress = {
 
   save() {
     try {
-      localStorage.setItem(this.KEY, JSON.stringify(this.data));
+      localStorage.setItem(this.storageKey(), JSON.stringify(this.data));
     } catch (e) {
       if (!this.warned) {
         this.warned = true;

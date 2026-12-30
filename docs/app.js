@@ -187,7 +187,7 @@ function paint(push = true) {
     if (location.hash !== want) history.replaceState(null, '', want);
   }
   window.scrollTo({ top: 0, behavior: 'auto' });
-  paintPoints();
+  paintPoints(fb);
 }
 
 function crumb(root, parts) {
@@ -533,7 +533,7 @@ function answer(given) {
   act.appendChild(other);
   card.appendChild(act);
 
-  paintPoints();
+  paintPoints(fb);
 }
 
 /* ─────────────────────────────────────────────── đề thi */
@@ -927,39 +927,76 @@ function submitExam(btn) {
   act.appendChild(board);
   root.appendChild(act);
 
-  paintPoints();
+  paintPoints(fb);
 }
 
 /* ─────────────────────────────────────────────── bảng vinh danh */
 
 function renderBoard(root) {
   root.appendChild(el('div', 'sect-title',
-    '<h2>Bảng vinh danh</h2><span class="sub">điểm tích từ các đề đã làm trên máy này</span>'));
+    '<h2>Bảng vinh danh</h2><span class="sub">theo lớp và toàn bộ người dùng trên máy này</span>'));
 
-  const rows = Progress.board();
+  const me = (typeof Accounts !== 'undefined') ? Accounts.current() : null;
+  const myClass = me ? Accounts.classOf(me) : null;
 
-  if (!rows.length) {
-    root.appendChild(el('div', 'empty',
-      '<h3>Chưa có điểm</h3><p>Làm một đề là có tên trong bảng.</p>'));
-    return;
-  }
+  const seg = el('div', 'seg');
+  const tabs = [];
+  if (myClass) tabs.push(['class', 'Lớp ' + myClass.name]);
+  tabs.push(['all', 'Toàn bộ']);
 
-  const box = el('div', 'board');
-  rows.forEach((r, i) => {
-    const row = el('div', 'row' + (r.me ? ' me' : ''));
-    row.innerHTML = `
-      <span class="row-rank">${i + 1}</span>
-      <span class="row-av">${esc(sname(r.subject)[0])}</span>
-      <span class="row-name">${esc(sname(r.subject))}
-        ${r.me ? '<span class="tiny"> · bạn</span>' : ''}</span>
-      <span class="row-meta">${r.papers} đề · cao nhất ${r.best.toFixed(2)}</span>
-      <span class="row-pts">${r.points.toFixed(2)}</span>`;
-    box.appendChild(row);
+  const box = el('div');
+  let current = tabs[0][0];
+
+  const paintRows = () => {
+    box.innerHTML = '';
+
+    const rows = current === 'class'
+      ? Accounts.boardOfClass(me.cls)
+      : Accounts.boardAll();
+
+    if (!rows.length) {
+      box.appendChild(el('div', 'empty',
+        '<h3>Chưa có ai</h3><p>Làm một đề là có tên trong bảng.</p>'));
+      return;
+    }
+
+    const list = el('div', 'board');
+    rows.forEach((r, i) => {
+      const cls = i === 0 ? ' gold' : i === 1 ? ' silver' : i === 2 ? ' bronze' : '';
+      const mine = me && r.username === me.username ? ' me' : '';
+      const row = el('div', 'row' + cls + mine);
+      row.style.animationDelay = (i * 22) + 'ms';
+      row.style.animation = 'fadeUp var(--dur-base) var(--ease-out-expo) both';
+      row.innerHTML = `
+        <span class="row-rank">${i + 1}</span>
+        <span class="row-av">${esc((r.display || '?').charAt(0).toUpperCase())}</span>
+        <span class="row-name">${esc(r.display)}
+          ${r.className ? `<span class="tiny"> · ${esc(r.className)}</span>` : ''}
+          ${mine ? '<span class="tiny"> · bạn</span>' : ''}</span>
+        <span class="row-meta">${r.lessons ?? ''}${r.lessons ? ' bài · ' : ''}${(r.best || 0).toFixed(2)}/10</span>
+        <span class="row-pts">${(r.points || 0).toFixed(2)}</span>`;
+      list.appendChild(row);
+    });
+    box.appendChild(list);
+
+    if (!me) {
+      box.appendChild(el('p', 'tiny',
+        'Chưa đăng nhập — bảng này gồm tài khoản trên máy này. Đăng nhập để thấy thứ hạng của em.'));
+    }
+  };
+
+  tabs.forEach(([id, label]) => {
+    const b = el('button', 'seg-b' + (id === current ? ' active' : ''), label);
+    b.addEventListener('click', () => {
+      current = id;
+      $$('.seg-b', seg).forEach((x) => x.classList.toggle('active', x === b));
+      paintRows();
+    });
+    seg.appendChild(b);
   });
+  if (tabs.length > 1) root.appendChild(seg);
   root.appendChild(box);
-
-  root.appendChild(el('p', 'tiny',
-    'Bảng chỉ gồm các lượt trên máy này — web không có server nên không so được với người khác.'));
+  paintRows();
 }
 
 /* ─────────────────────────────────────────────── đấu trường */
@@ -1611,11 +1648,207 @@ function renderProgress(root) {
   root.appendChild(act);
 }
 
+/* ─────────────────────────────────────────────── tài khoản */
+
+/**
+ * Ngăn kéo tài khoản. Ba trạng thái: chưa có ai đăng nhập, đăng nhập, đăng ký.
+ *
+ * Đăng ký cần mã lớp vì hai lý do: gắn em vào đúng lớp để xếp hạng, và chặn người ngoài
+ * tự tạo tài khoản rồi leo bảng.
+ */
+function openAccount(mode) {
+  const sheet = $('#sheet-auth');
+  if (!sheet) return;
+
+  const me = (typeof Accounts !== 'undefined') ? Accounts.current() : null;
+  sheet.hidden = false;
+
+  const body = $('#auth-body');
+  body.innerHTML = '';
+
+  if (me) {
+    const c = Accounts.classOf(me);
+    const p = Progress.state(me.username);
+    body.appendChild(el('div', 'card', `
+      <div class="card-h"><h3>${esc(me.display)}</h3></div>
+      <p class="tiny">@${esc(me.username)}${c ? ' · lớp ' + esc(c.name) + ' (' + esc(c.code) + ')' : ''}</p>
+      <div class="hero-stats" style="margin-top:12px;grid-template-columns:repeat(3,1fr)">
+        <div class="hero-stat"><b>${p.points.toFixed(2)}</b><span>điểm</span></div>
+        <div class="hero-stat"><b>${p.lessons}</b><span>bài</span></div>
+        <div class="hero-stat"><b>${p.best.toFixed(2)}</b><span>/10 cao nhất</span></div>
+      </div>`));
+
+    const out = el('button', 'btn danger wide', 'Đăng xuất');
+    out.style.marginTop = '12px';
+    out.addEventListener('click', () => {
+      Accounts.logout();
+      Progress.data = null;      // đọc lại khoá của khách
+      closeAccount();
+      paint();
+      toast('Đã đăng xuất', 'ok');
+    });
+    body.appendChild(out);
+    return;
+  }
+
+  /* chưa đăng nhập */
+  const seg = el('div', 'seg');
+  const panes = {};
+  [['login', 'Đăng nhập'], ['register', 'Tạo tài khoản']].forEach(([id, label]) => {
+    const b = el('button', 'seg-b' + (id === (mode || 'login') ? ' active' : ''), label);
+    b.addEventListener('click', () => {
+      $$('.seg-b', seg).forEach((x) => x.classList.toggle('active', x === b));
+      Object.entries(panes).forEach(([k, n]) => { n.hidden = k !== id; });
+    });
+    seg.appendChild(b);
+  });
+  body.appendChild(seg);
+
+  /* đăng nhập */
+  const login = el('div');
+  login.innerHTML = `
+    <label class="fld"><span>Tên đăng nhập</span>
+      <input id="ac-u" autocomplete="username" maxlength="24"></label>
+    <label class="fld"><span>Mật khẩu</span>
+      <input id="ac-p" type="password" autocomplete="current-password"></label>
+    <button class="btn primary wide" id="ac-go">Đăng nhập</button>
+    <p class="tiny" style="margin-top:10px">Chưa có tài khoản? Bấm "Tạo tài khoản" — cần mã lớp.</p>`;
+  panes.login = login;
+  body.appendChild(login);
+
+  $('#ac-go', login).addEventListener('click', async () => {
+    const btn = $('#ac-go', login);
+    btn.disabled = true;
+    btn.textContent = 'Đang kiểm…';
+    try {
+      const u = await Accounts.login($('#ac-u', login).value, $('#ac-p', login).value);
+      Progress.data = null;
+      closeAccount();
+      paint();
+      toast('Chào ' + u.display, 'ok');
+    } catch (e) {
+      authMsg(e.message);
+      btn.disabled = false;
+      btn.textContent = 'Đăng nhập';
+    }
+  });
+
+  /* đăng ký */
+  const reg = el('div');
+  reg.hidden = (mode || 'login') !== 'register';
+  reg.innerHTML = `
+    <label class="fld"><span>Tên đăng nhập</span>
+      <input id="rg-u" autocomplete="username" maxlength="24" placeholder="3–24 ký tự, chữ thường"></label>
+    <label class="fld"><span>Mật khẩu</span>
+      <input id="rg-p" type="password" autocomplete="new-password" placeholder="ít nhất 6 ký tự"></label>
+    <label class="fld"><span>Tên hiển thị</span>
+      <input id="rg-d" maxlength="24" placeholder="Ví dụ: Minh Anh"></label>
+    <label class="fld"><span>Mã lớp</span>
+      <input id="rg-c" maxlength="8" placeholder="Hỏi thầy mã của lớp bạn" style="text-transform:uppercase"></label>
+    <button class="btn primary wide" id="rg-go">Tạo tài khoản</button>
+    <p class="tiny" style="margin-top:10px">Không cần email, không số điện thoại, không ngày sinh.</p>`;
+  panes.register = reg;
+  body.appendChild(reg);
+
+  $('#rg-go', reg).addEventListener('click', async () => {
+    const btn = $('#rg-go', reg);
+    btn.disabled = true;
+    btn.textContent = 'Đang tạo…';
+    try {
+      const u = await Accounts.register({
+        username: $('#rg-u', reg).value,
+        password: $('#rg-p', reg).value,
+        display: $('#rg-d', reg).value,
+        cls: $('#rg-c', reg).value,
+      });
+      Accounts.setSession(u.username);
+      Progress.data = null;
+      closeAccount();
+      paint();
+      toast('Đã tạo tài khoản · lớp ' + u.cls, 'ok');
+    } catch (e) {
+      authMsg(e.message);
+      btn.disabled = false;
+      btn.textContent = 'Tạo tài khoản';
+    }
+  });
+}
+
+function closeAccount() {
+  const sheet = $('#sheet-auth');
+  if (sheet) sheet.hidden = true;
+  authMsg('');
+}
+
+function authMsg(text) {
+  const m = $('#auth-msg');
+  if (!m) return;
+  m.textContent = text || '';
+  m.hidden = !text;
+}
+
+/* ─────────────────────────────────────────────── hiệu ứng */
+
+/** Điểm vừa tăng: chip nảy một nhịp. Không đổi layout, chỉ transform. */
+function bumpPoints() {
+  const chip = $('#points-chip');
+  if (!chip) return;
+  chip.classList.remove('bump');
+  void chip.offsetWidth;          // ép trình duyệt tính lại để animation chạy lại
+  chip.classList.add('bump');
+  setTimeout(() => chip.classList.remove('bump'), 520);
+}
+
+/** Số điểm bay lên từ vị trí một phần tử. */
+function floatPoints(amount, near) {
+  if (!amount) return;
+  const node = document.createElement('div');
+  node.className = 'xp-pop';
+  node.textContent = '+' + Number(amount).toFixed(2);
+
+  const rect = near && near.getBoundingClientRect
+    ? near.getBoundingClientRect()
+    : { left: window.innerWidth / 2, top: 160, width: 0 };
+  node.style.left = (rect.left + rect.width / 2) + 'px';
+  node.style.top = Math.max(80, rect.top - 10) + 'px';
+
+  document.body.appendChild(node);
+  setTimeout(() => node.remove(), 1150);
+}
+
+/** Thanh trên tách khỏi nội dung khi đã cuộn. */
+function initScrollShadow() {
+  const bar = document.querySelector('.topbar');
+  if (!bar) return;
+  let ticking = false;
+  const apply = () => {
+    bar.classList.toggle('scrolled', window.scrollY > 6);
+    ticking = false;
+  };
+  window.addEventListener('scroll', () => {
+    if (ticking) return;
+    ticking = true;
+    requestAnimationFrame(apply);
+  }, { passive: true });
+  apply();
+}
+
 /* ─────────────────────────────────────────────── khởi động */
 
-function paintPoints() {
+let lastPoints = null;
+
+function paintPoints(near) {
   const chip = $('#points-chip');
-  if (chip) chip.textContent = Progress.state('').points.toFixed(2);
+  if (!chip) return;
+  const now = Progress.state('').points;
+  chip.textContent = now.toFixed(2);
+
+  /* phát hiện điểm tăng để chạy hiệu ứng — không chạy khi mới tải trang */
+  if (lastPoints !== null && now > lastPoints + 0.0001) {
+    bumpPoints();
+    floatPoints(now - lastPoints, near || chip);
+  }
+  lastPoints = now;
 }
 
 function boot() {
@@ -1629,6 +1862,20 @@ function boot() {
     e.preventDefault();
     goTab(b.dataset.go === 'home' ? 'home' : b.dataset.go);
   }));
+
+  /* tài khoản */
+  const avatar = $('#avatar-btn');
+  if (avatar) avatar.addEventListener('click', () => openAccount('login'));
+  $$('[data-close]').forEach((b) => b.addEventListener('click', closeAccount));
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') closeAccount();
+  });
+  if (typeof Accounts !== 'undefined') {
+    const me = Accounts.current();
+    const initial = $('#avatar-initial');
+    if (me && initial) initial.textContent = me.display.charAt(0).toUpperCase();
+  }
+  initScrollShadow();
 
   window.addEventListener('hashchange', () => {
     fromHash();
