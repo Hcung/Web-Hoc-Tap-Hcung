@@ -234,6 +234,15 @@ const Accounts = {
    * máy chủ** khi đang online, và `Progress` không được ghi đè lên nó.
    */
   current() {
+    /* Đang online mà không còn token nghĩa là phiên đã hết: quá 5 phút không thao tác,
+       hoặc bị đá ở máy khác. Bản sao hồ sơ trong `localStorage` không có hạn, nên nếu chỉ
+       dựa vào nó thì mở lại web sau một ngày vẫn thấy mình đang đăng nhập. Token là thứ
+       duy nhất có hạn; nó chết thì hồ sơ phải chết theo. */
+    if (!this.offline && !this.token()) {
+      this._me = null;
+      try { localStorage.removeItem(this.ME); } catch { /* không sao */ }
+      return null;
+    }
     if (this._me) return this._localShape(this._me);
     try {
       const raw = JSON.parse(localStorage.getItem(this.ME) || 'null');

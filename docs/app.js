@@ -192,6 +192,9 @@ function paint(push = true) {
 
   const tab = Nav.tab || 'home';
   $$('.tab').forEach((t) => t.classList.toggle('active', t.dataset.go === tab));
+  /* Đang làm đề thì thanh trên thu lại (app.css, `body.exam-mode`): mỗi pixel dành cho
+     thanh tab là một pixel lấy của câu hỏi. */
+  document.body.classList.toggle('exam-mode', !!State.exam);
 
   if (tab === 'board') renderBoard(v);
   else if (tab === 'arena') renderArena(v);
@@ -528,6 +531,74 @@ function openLesson(subj, topic) {
   window.scrollTo({ top: 0, behavior: 'auto' });
 }
 
+  /*
+   * Hình của câu hỏi — và một cái bẫy trong dữ liệu.
+   *
+   * `figure` có hai hình dạng khác nhau tuỳ tệp sinh ra nó:
+   *   exam-toan.js / exam-vatly.js   `figure: true`  — chỉ là CỜ báo "câu này có hình"
+   *   bank.js và các tệp đã làm tay  `figure: "<div>…</div>"` — HTML thật
+   *
+   * Bản trước gán thẳng `fig.innerHTML = q.figure`, nên với cờ `true` trình duyệt in ra
+   * đúng chữ "true" giữa đề bài. Đó là thứ người dùng thấy, và nó tệ hơn không có hình.
+   *
+   * Giờ: chuỗi thì vẽ, cờ thì đi tìm HTML thật trong BANK theo id; không tìm được nữa thì
+   * nói thật là thiếu hình — nhưng chỉ khi đề bài thật sự có nhắc tới hình.
+   */
+  const FIG_MENTION = /hình vẽ|hình bên|hình dưới|hình sau|đồ thị|biểu đồ|bảng số|bảng sau|sơ đồ/i;
+
+  function figureIsMarkup(v) {
+    return typeof v === 'string' && v.trim() !== '' && v.trim() !== 'true' && v.trim() !== 'false';
+  }
+
+  /** Tìm HTML hình thật cho một câu: ưu tiên id, rồi tới đề bài giống nhau. */
+  function lookupFigure(q) {
+    const bank = (typeof window !== 'undefined' && Array.isArray(window.BANK)) ? window.BANK : [];
+    if (!bank.length) return "";
+    const byId = bank.find((b) => b && b.id === q.id && figureIsMarkup(b.figure));
+    if (byId) return byId.figure;
+    const key = String(q.stem || '').replace(/\s+/g, ' ').trim().toLowerCase();
+    if (!key) return "";
+    const byStem = bank.find((b) => b && figureIsMarkup(b.figure)
+      && String(b.stem || '').replace(/\s+/g, ' ').trim().toLowerCase() === key);
+    return byStem ? byStem.figure : "";
+  }
+
+  /** Đề bài có nhắc tới hình không? Chỉ khi có mới báo thiếu. */
+  function stemNeedsFigure(q) {
+    return FIG_MENTION.test(String(q.stem || ''));
+  }
+
+  /** Vẽ hình (hoặc báo thiếu) vào `host`. Một chỗ duy nhất cho cả ba màn. */
+  function mountFigure(host, q) {
+    let html = "";
+    /* Bảng đã dựng lại tay cho những câu mà bản trích PDF làm phẳng mất bảng.
+       Đặt trước mọi nguồn khác: đây là bản đã đối chiếu với đề gốc. */
+    if (typeof window !== 'undefined' && window.TABLE_FIX && window.TABLE_FIX[q.id]) {
+      const box = el('div', 'q-figure');
+      box.innerHTML = window.TABLE_FIX[q.id];
+      host.appendChild(box);
+      return;
+    }
+    if (figureIsMarkup(q.figure)) html = q.figure;
+    else if (q.figure === true) html = lookupFigure(q);
+    if (html) {
+      const fig = el('div', 'q-figure');
+      fig.innerHTML = html;
+      host.appendChild(fig);
+      typeset(fig);
+      return;
+    }
+    /* Bảng mất ô: nói rõ mất gì, thay vì để người học đoán. */
+    if (typeof window !== 'undefined' && window.TABLE_NOTE && window.TABLE_NOTE[q.id]) {
+      host.appendChild(el('p', 'tiny q-nofig', window.TABLE_NOTE[q.id]));
+      return;
+    }
+    if (q.needsFigure || (q.figure === true && stemNeedsFigure(q))) {
+      host.appendChild(el('p', 'tiny q-nofig',
+        'Câu này cần hình nhưng nguồn chưa kèm được hình.'));
+    }
+  }
+
 function renderQuestion(card, q) {
   const label = { mcq: 'Trắc nghiệm', true_false: 'Đúng / Sai', short_answer: 'Trả lời ngắn' }[q.type] || q.type;
   card.innerHTML = `
@@ -545,17 +616,7 @@ function renderQuestion(card, q) {
   /* Hình của câu hỏi. Đặt trên các lựa chọn vì đề đọc theo thứ tự: đề → hình → đáp án.
      `figure` là HTML đã dựng sẵn từ bộ sinh ngân hàng: <svg> nhúng thẳng, hoặc <img>
      trỏ vào docs/fig/. */
-  if (q.figure) {
-    const fig = el('div', 'q-figure');
-    fig.innerHTML = q.figure;
-    card.appendChild(fig);
-    typeset(fig);
-  } else if (q.needsFigure) {
-    /* Câu nhắc tới hình nhưng ngân hàng không có hình cho nó. Nói thẳng thay vì để
-       người học đoán — một câu không nhìn thấy hình là câu không trả lời được. */
-    card.appendChild(el('p', 'tiny q-nofig',
-      'Câu này nhắc tới hình nhưng nguồn không kèm được hình.'));
-  }
+  mountFigure(card, q);
 
   if (q.type === 'mcq') {
     const opts = el('div', 'opts');
@@ -1042,15 +1103,7 @@ function renderExamPaper(box, subj) {
      * Dùng đúng cùng một khối `q-figure` như `renderQuestion` — một chỗ định nghĩa cách vẽ
      * hình, không có hai đường xử lý khác nhau cho cùng một việc.
      */
-    if (q.figure) {
-      const fig = el('div', 'q-figure');
-      fig.innerHTML = q.figure;
-      item.appendChild(fig);
-      typeset(fig);
-    } else if (q.needsFigure) {
-      item.appendChild(el('p', 'tiny q-nofig',
-        'Câu này nhắc tới hình nhưng nguồn không kèm được hình.'));
-    }
+    mountFigure(item, q);
 
     if (q.type === 'mcq') {
       const opts = el('div', 'opts');
@@ -1110,6 +1163,10 @@ function renderExamPaper(box, subj) {
 
   const foot = el('div', 'paper-submit');
   foot.innerHTML = '<span class="tiny">Nộp xong mới biết điểm. Điểm lưu trên máy này.</span>';
+  /* Số câu đã trả lời, cạnh nút Nộp. Trước đây con số này chỉ hiện SAU khi nộp, nên
+     trong lúc làm bài không biết mình đi được bao nhiêu câu. Đồng hồ 1 giây bên dưới
+     cập nhật lại, không phải vẽ lại cả đề mỗi lần bấm đáp án. */
+  foot.appendChild(el('span', 'submit-count', '0/' + qs.length + ' câu')).id = 'live-count';
   const back = el('button', 'btn ghost', 'Quay lại');
   back.addEventListener('click', () => { State.exam = null; paint(false); });
   const goBtn = el('button', 'btn primary', 'Nộp bài');
@@ -1123,6 +1180,12 @@ function renderExamPaper(box, subj) {
     const t = $('#exam-timer');
     if (!t) { clearInterval(window.__et); return; }
     t.textContent = fmtTime(Math.round((Date.now() - State.exam.started) / 1000));
+    const lc = document.getElementById('live-count');
+    if (lc && State.exam) {
+      const ans = State.exam.answers || {};
+      const done = qs.filter((q) => ans[q.id] && !String(ans[q.id]).includes('?')).length;
+      lc.textContent = done + '/' + qs.length + ' câu';
+    }
     /* Gia hạn phiên khi đang làm đề. Người học có thể ngồi nghĩ 10 phút một câu mà không
        bấm gì — đá ra giữa bài là mất cả lượt làm. Đồng hồ đã chạy mỗi giây nên không tốn
        thêm gì để gọi ở đây. */
@@ -1575,15 +1638,7 @@ function renderSprint(root) {
      * Dùng đúng cùng một khối `q-figure` như `renderQuestion` — một chỗ định nghĩa cách vẽ
      * hình, không có hai đường xử lý khác nhau cho cùng một việc.
      */
-    if (q.figure) {
-      const fig = el('div', 'q-figure');
-      fig.innerHTML = q.figure;
-      item.appendChild(fig);
-      typeset(fig);
-    } else if (q.needsFigure) {
-      item.appendChild(el('p', 'tiny q-nofig',
-        'Câu này nhắc tới hình nhưng nguồn không kèm được hình.'));
-    }
+    mountFigure(item, q);
 
     if (q.type === 'mcq') {
       const opts = el('div', 'opts');
@@ -3598,7 +3653,18 @@ function boot() {
     setInterval(() => {
       if (document.hidden) return;
       if (typeof Accounts === 'undefined' || Accounts.offline) return;
-      if (!Accounts.token()) return;
+      /* Không còn token nghĩa là phiên đã hết (quá 5 phút không thao tác, hoặc bị đá ở
+         máy khác). Trước đây chỉ `return`, nên trang cũ đứng nguyên và người dùng tưởng
+         mình vẫn đăng nhập. Đang làm đề thì bỏ qua: đồng hồ đề đã gia hạn phiên mỗi giây. */
+      if (!Accounts.token()) {
+        if (State.exam) return;
+        Accounts.clear();
+        Progress.data = null;
+        const v = document.getElementById('view');
+        if (v) v.innerHTML = "";
+        if (typeof showGate === 'function') showGate('login');
+        return;
+      }
       Accounts.refresh().then(() => {
         /* Bị đá vì đăng nhập ở máy khác: màn riêng, lý do riêng. Không dùng chung màn
            "bị khoá" — hai chuyện khác nhau, và người học cần biết mình có bị xử lý hay không. */

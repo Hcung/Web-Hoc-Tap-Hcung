@@ -3291,3 +3291,64 @@ body.printing-a4 .a4-sheet { box-shadow: none; }
   }
   .paper-head .card-h { height: 40px; }
 }
+
+/* ────────────────────────────────────────────────────────────────
+   Điện thoại: khối dính gọn lại, học từ vatly12-quiz.
+
+   vatly12-quiz chỉ có MỘT dải dính (.toolbar-wrap), và trên mobile nó đặt
+   `position: static` — cuộn xuống là trôi đi. Bản này đang dính ba lớp: thanh
+   trên 65px + đầu đề 50px + thanh nộp 57px = 172px, gần 26% màn 667px.
+
+   Sửa: đầu đề thôi dính (cuộn là mất), thanh trên thu còn 52px khi đang làm đề.
+   Còn lại đúng hai thứ cần luôn thấy: thanh trên và nút Nộp.
+   ──────────────────────────────────────────────────────────────── */
+@media (max-width: 768px) {
+  /* Cuộn xuống là đầu đề trôi đi — không chiếm chỗ suốt cả bài. */
+  .paper-head { position: static; margin-bottom: 8px; }
+  .paper-head.card { padding: 0 12px; }
+  .paper-head .card-h { height: 42px; margin: 0; }
+}
+
+/* Đang làm đề: thanh trên bỏ hàng tab, chỉ giữ thương hiệu + điểm.
+   Chỉ trên điện thoại — giao diện PC đã ổn và không nên đổi. */
+@media (max-width: 768px) {
+  body.exam-mode { --hdr: 52px; }
+  body.exam-mode .tabs { display: none; }
+  body.exam-mode .topbar-inner { height: var(--hdr); }
+  body.exam-mode .main { padding-block: 0.75rem 1rem; }
+}
+
+/* Bảng số liệu dựng lại từ đề (xem fix-tables.js).
+   Nền tối nên viền phải đủ tương phản, và trên điện thoại bảng phải cuộn ngang
+   thay vì bóp chữ thành một cột dọc không đọc được. */
+.q-figure { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.fig-table {
+  width: 100%;
+  min-width: 260px;
+  border-collapse: collapse;
+  font-size: 0.9375rem;
+  line-height: 1.45;
+}
+.fig-table caption {
+  caption-side: top;
+  text-align: left;
+  font-size: 0.875rem;
+  color: var(--txt-3);
+  padding-bottom: 8px;
+  font-style: italic;
+}
+.fig-table th,
+.fig-table td {
+  border: 1px solid var(--line);
+  padding: 7px 10px;
+  text-align: left;
+  vertical-align: top;
+}
+.fig-table th {
+  background: color-mix(in oklab, var(--card) 80%, var(--txt) 6%);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.fig-table tbody tr:nth-child(even) td {
+  background: color-mix(in oklab, var(--card) 94%, var(--txt) 3%);
+}
