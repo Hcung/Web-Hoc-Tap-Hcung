@@ -187,7 +187,12 @@ function paint(push = true) {
     if (location.hash !== want) history.replaceState(null, '', want);
   }
   window.scrollTo({ top: 0, behavior: 'auto' });
-  paintPoints(fb);
+
+  /* `paintPoints()` không nhận tham số ở đây: hàm này vẽ lại **toàn bộ** trang, nên không
+     có "phần tử vừa tăng điểm" để bắn số bay lên. Truyền một biến `fb` không tồn tại từng
+     gây `ReferenceError` ở mỗi lần chuyển tab — tab vẫn đổi (vì `paint` đã vẽ xong trước
+     dòng đó), nên lỗi im lặng, chỉ hiện trong console. */
+  paintPoints();
 }
 
 function crumb(root, parts) {
@@ -993,7 +998,9 @@ function submitExam(btn) {
   act.appendChild(board);
   root.appendChild(act);
 
-  paintPoints(fb);
+  /* `head` là khối vừa hiện điểm — dùng nó làm mốc cho số bay lên, thay vì biến `fb`
+     không tồn tại ở scope này. */
+  paintPoints(head);
 }
 
 /* ─────────────────────────────────────────────── bảng vinh danh */
