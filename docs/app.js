@@ -233,7 +233,10 @@ function render(root) {
 
 function renderTracks(root) {
   const me = (typeof Accounts !== 'undefined') ? Accounts.current() : null;
-  const pts = (me && me.server) ? Number(me.points) || 0 : Progress.state('').points;
+  /* Tai khoan may chu -> diem may chu cong phan local chua doi xung (id da gui thi
+     server khong cong trung, nen cong truoc van an toan). Offline -> diem Progress. */
+  const localPts = Progress.state('').points;
+  const pts = (me && me.server) ? round2((Number(me.points) || 0) + localPts) : localPts;
   const head = el('div', 'sect-title');
   head.innerHTML = `<h2>Chọn phần để học</h2>
     <span class="sub">${pts.toFixed(2)} điểm · lộ trình mở dần theo điểm thi</span>`;
@@ -250,7 +253,7 @@ function renderTracks(root) {
       const idx = Data.index();
       meta = `<span>${idx.length} đề</span><span>tạo đề ngẫu nhiên</span>`;
     } else {
-      const lessons = Object.keys(p.lessons || {}).length;
+      const lessons = Object.keys(Progress.load().lessons || {}).length;
       meta = `<span>${t.subjects.length} môn</span><span>${lessons} bài đã học</span>`;
     }
 
@@ -1965,8 +1968,8 @@ function renderFeedback(root) {
       <button class="btn ghost" id="fb-copy">Sao chép nội dung</button>
     </div>
     <p class="tiny" id="fb-status" style="margin-top:10px">
-      Góp ý được gửi tới máy của thầy. Nếu máy đó đang tắt, nội dung được lưu trên máy bạn
-      và có thể sao chép để gửi qua Zalo.</p>`;
+      Góp ý được gửi tới máy chủ. Nếu máy chủ không phản hồi, nội dung được lưu trên máy bạn
+      và sẽ tự gửi lại khi mở lại trang — hoặc sao chép để gửi qua Zalo.</p>`;
   box.appendChild(send);
   root.appendChild(box);
 
@@ -2034,6 +2037,12 @@ function renderFeedback(root) {
     }
   });
 
+  /* Hàng đợi góp ý chưa gửi được (Render ngủ / mất mạng): thử xả lại mỗi lần vào trang.
+     Trước đây `enqueue` ghi mà không ai đọc — góp ý nằm chết trong localStorage. */
+  Feedback.flushQueue().then((n) => {
+    if (n > 0) toast('Đã gửi lại ' + n + ' góp ý lưu tạm', 'ok');
+  });
+
   paintFiles();
 }
 
@@ -2045,7 +2054,7 @@ function renderProgress(root) {
 
   const p = Progress.load();
   const me = (typeof Accounts !== 'undefined') ? Accounts.current() : null;
-  const pts = (me && me.server) ? Number(me.points) || 0 : p.points;
+  const pts = (me && me.server) ? round2((Number(me.points) || 0) + p.points) : p.points;
   const lessons = (me && me.server && Number.isFinite(Number(me.lessons)))
     ? Math.max(Object.keys(p.lessons).length, Number(me.lessons))
     : Object.keys(p.lessons).length;
@@ -2147,6 +2156,7 @@ function openAccount(mode) {
     out.addEventListener('click', () => {
       Accounts.logout();
       Progress.data = null;      // đọc lại khoá của khách
+      paintWho();                // hồ sơ topbar về "Khách" ngay, không chờ lần vẽ điểm kế
       closeAccount();
       /* Đăng xuất phải đưa về cổng, không chỉ xoá session.
          Nếu chỉ xoá session thì trang phía sau vẫn còn nguyên trong DOM — người vừa đăng
@@ -2252,6 +2262,18 @@ function openAccount(mode) {
 
       /* Đăng ký KHÔNG tự đăng nhập. Máy chủ trả `pending`, và người học phải thấy rõ việc
          tiếp theo là chờ — không phải thử đăng nhập lại ngay rồi tưởng web hỏng. */
+      /* Đăng ký khi máy chủ không phản hồi: tài khoản chỉ sống trên máy này. Không có
+         thầy nào duyệt được, nên hiện đúng sự thật thay vì bắt chờ một lượt duyệt không
+         bao giờ tới — và vẫn cho vào học bằng tài khoản đó. */
+      if (u.local) {
+        Progress.data = null;
+        closeAccount();
+        paint();
+        paintPoints();
+        toast('Tạo tài khoản trên máy này · máy chủ chưa phản hồi', 'ok');
+        return;
+      }
+
       if (u.pending) {
         reg.innerHTML = `
           <div class="card" style="text-align:center;padding:18px 14px">
@@ -2444,7 +2466,7 @@ function paintPoints(near) {
      tài khoản tester. Đọc từ `Progress` sẽ hiện một con số thấp hơn thứ hạng thật, và
      người học sẽ không hiểu vì sao mình đứng cao hơn điểm của chính mình. */
   const me = (typeof Accounts !== 'undefined') ? Accounts.current() : null;
-  const now = (me && me.server) ? Number(me.points) || 0 : Progress.state('').points;
+  const now = (me && me.server) ? round2((Number(me.points) || 0) + Progress.state('').points) : Progress.state('').points;
   chip.textContent = now.toFixed(2);
   paintWho();
 
@@ -2629,6 +2651,16 @@ function gateRegister(body) {
         cls: $('#gr-c', box).value,
       });
 
+      /* May chu khong phan hoi: tai khoan chi song tren may nay, khong ai duyet duoc.
+         Cho vao hoc luon va noi that, thay vi bat cho mot luot duyet khong bao gio toi. */
+      if (u.local) {
+        closeGate();
+        Progress.data = null;
+        enterSite();
+        paintWho();
+        toast('Tạo tài khoản trên máy này · máy chủ chưa phản hồi', 'ok');
+        return;
+      }
       if (u.pending) {
         /*
          * Màn "đã gửi đăng ký" phải có đường quay lại.
@@ -2777,7 +2809,8 @@ function boot() {
   /*
    * Dựng cổng NGAY, trước khi hỏi máy chủ.
    *
-   * `Accounts.init()` chờ tối đa 3 giây (Render ngủ có thể lâu hơn). Nếu đợi nó xong mới
+   * `Accounts.init()` chờ tối đa 12 giây — khởi động lạnh Render có thể mất tới ~1 phút, 3 giây
+   * sẽ bảo "mất mạng" giả. Nếu đợi nó xong mới
    * dựng cổng thì suốt 3 giây đó người dùng thấy một trang trống chỉ có thanh tab — và nếu
    * mạng chậm hơn, họ tưởng web hỏng.
    *

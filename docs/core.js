@@ -167,7 +167,10 @@ const Progress = {
     const p = this.load();
     const outOf10 = ai ? round2(outOf10raw * 0.6) : round2(outOf10raw);
 
+    /* Giữ các khoá đã có (`paid`, `mastery`) — ghi đè cả object từng làm mất cờ `paid`,
+       nên mỗi lần làm lại cùng một đề được cộng mastery thêm lần nữa (QA #2). */
     p.papers[paperId] = {
+      ...(p.papers[paperId] || {}),
       score: outOf10,
       raw: round2(outOf10raw),
       ai: !!ai,

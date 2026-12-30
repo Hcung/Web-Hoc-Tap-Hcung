@@ -158,7 +158,7 @@ const Accounts = {
       lessons: Number(me.lessons) || 0,
       papers: Number(me.papers) || 0,
       best: Number(me.best) || 0,
-      server: true,
+      server: !this.offline && !!me.server,
       status: me.status || 'approved',
     };
   },
@@ -467,7 +467,9 @@ const Accounts = {
       role: 'student',
     };
     this.save();
-    return db.users[username];
+    /* Chỉ trả hình dạng công khai — `salt`/`pass` không rời khỏi tầng lưu trữ, và offline
+       cũng phải báo `pending` để cổng đăng ký hiện đúng màn "chờ duyệt". */
+    return { username, display: db.users[username].display, cls: code, pending: true, local: true };
   },
 
   async _loginLocal(username, password) {
@@ -482,6 +484,7 @@ const Accounts = {
       cls: user.cls,
       points: 0,
       status: 'approved',
+      server: false,   // tai khoan may nay: diem lay tu Progress, khong phai may chu
     };
     try {
       localStorage.setItem(this.ME, JSON.stringify(this._me));

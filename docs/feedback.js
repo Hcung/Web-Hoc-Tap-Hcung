@@ -158,6 +158,45 @@ const Feedback = {
     } catch { /* hết dung lượng: không còn chỗ lưu tạm */ }
   },
 
+  /**
+   * Xa hang doi gop y da luu tam - goi moi lan nguoi dung mo lai trang Gop y.
+   * Khong buoc nay thi enqueue ghi ma khong ai doc: gop y nam chet trong localStorage,
+   * trai loi hua "tu gui lai" tren giao dien.
+   */
+  async flushQueue() {
+    const q = this.queue();
+    const base = this.api();
+    if (!q.length || !base) return 0;
+    let sent = 0;
+    const rest = [];
+    for (const item of q) {
+      try {
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), 20000);
+        const res = await fetch(base + '/api/feedback', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(item),
+          signal: ctrl.signal,
+        });
+        clearTimeout(timer);
+        /* 2xx: da gui. 4xx: noi dung bi tu choi vinh vien - bo kho hang doi luon. */
+        if (res.ok || (res.status >= 400 && res.status < 500)) { sent += 1; continue; }
+        rest.push(item);
+      } catch {
+        rest.push(item);
+        break; // may chu van ngu: giu nguyen phan con lai, lan sau thu tiep
+      }
+    }
+    try { localStorage.setItem(this.queueKey, JSON.stringify(rest)); } catch { /* khong sao */ }
+    return sent;
+  },
+
+  api() {
+    const cfg = (typeof window !== 'undefined' && (window.HCUNG_API || window.HCUNG_ADMIN)) || '';
+    return String(cfg).replace(/\/$/, '');
+  },
+
   queue() {
     try {
       return JSON.parse(localStorage.getItem(this.queueKey) || '[]');
