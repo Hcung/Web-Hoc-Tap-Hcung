@@ -763,6 +763,103 @@ p { margin: 0; }
 
 .filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 16px; }
 
+/* ═══════════════════════════════════════ cổng vào ══
+ *
+ * Che **toàn bộ** trang bằng nền đặc, không dùng lớp mờ.
+ *
+ * `rgba(...)` bán trong suốt sẽ để lộ tiêu đề và số liệu phía sau, và người lướt vào vẫn
+ * đọc được một phần nội dung — đúng thứ cổng này sinh ra để chặn.
+ */
+.gate {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: grid;
+  place-items: center;
+  padding: 24px 18px calc(24px + env(safe-area-inset-bottom, 0px));
+  background: var(--bg, #0a0e1a);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.gate[hidden] { display: none; }
+
+body.gated { overflow: hidden; }
+
+/* nền chuyển động, chỉ transform/opacity — không đụng layout */
+.gate-bg { position: absolute; inset: -20%; pointer-events: none; opacity: .55; }
+.gate-bg i {
+  position: absolute;
+  width: 54vmax; height: 54vmax;
+  border-radius: 50%;
+  filter: blur(70px);
+  will-change: transform;
+}
+.gate-bg i:nth-child(1) { background: radial-gradient(circle, #4ade8066, transparent 62%); top: -14%; left: -10%; animation: gateFloat 22s ease-in-out infinite; }
+.gate-bg i:nth-child(2) { background: radial-gradient(circle, #60a5fa55, transparent 62%); bottom: -18%; right: -12%; animation: gateFloat 27s ease-in-out infinite reverse; }
+.gate-bg i:nth-child(3) { background: radial-gradient(circle, #a78bfa44, transparent 62%); top: 32%; right: 22%; animation: gateFloat 32s ease-in-out infinite; }
+@keyframes gateFloat {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
+  50%      { transform: translate3d(4%, -3%, 0) scale(1.09); }
+}
+
+.gate-box {
+  position: relative;
+  width: 100%;
+  max-width: 372px;
+  padding: 26px 22px 20px;
+  border-radius: 16px;
+  background: rgba(16, 22, 36, .92);
+  border: 1px solid rgba(255, 255, 255, .09);
+  box-shadow: 0 24px 64px -18px rgba(0, 0, 0, .7);
+  animation: gateIn 420ms var(--ease-out-expo, cubic-bezier(.16,1,.3,1)) both;
+}
+@keyframes gateIn {
+  from { opacity: 0; transform: translateY(14px) scale(.985); }
+  to   { opacity: 1; transform: none; }
+}
+
+.gate-brand {
+  display: flex; align-items: center; gap: 9px;
+  color: var(--accent, #ffb454);
+  font-size: 15px; font-weight: 700; letter-spacing: .02em;
+  margin-bottom: 6px;
+}
+.gate-brand b { color: var(--txt, #dfe6f2); }
+
+.gate-title { font-size: 21px; font-weight: 700; margin: 2px 0 6px; letter-spacing: -.01em; }
+.gate-sub { font-size: 12.5px; line-height: 1.55; color: var(--txt-2, #93a0b8); margin-bottom: 18px; }
+
+.gate-seg { margin-bottom: 16px; }
+
+.gate-foot {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(255, 255, 255, .07);
+  font-size: 10.5px;
+  color: var(--txt-3, #64718a);
+}
+.gate-foot .ok   { color: #34d399; }
+.gate-foot .warn { color: #fbbf24; }
+
+.gate-done { text-align: center; padding: 14px 6px 6px; }
+.gate-done-i { font-size: 28px; line-height: 1; margin-bottom: 10px; }
+.gate-done h3 { font-size: 15px; margin-bottom: 6px; }
+.gate-done p + p { margin-top: 7px; }
+
+/* điện thoại: bỏ hiệu ứng nền cho nhẹ, giữ cổng gọn trong một màn */
+@media (max-width: 640px) {
+  .gate { padding: 16px 14px calc(16px + env(safe-area-inset-bottom, 0px)); align-items: start; }
+  .gate-bg i { filter: blur(48px); }
+  .gate-box { margin-top: 4vh; padding: 22px 18px 18px; }
+  .gate-title { font-size: 19px; }
+}
+
+/* tắt chuyển động khi người dùng yêu cê */
+@media (prefers-reduced-motion: reduce) {
+  .gate-bg i { animation: none; }
+  .gate-box { animation: none; }
+}
+
 /* ═══════════════════════════════════════ nút chọn nhiều tầng ══
  *
  * Dùng cho tab Tiếng Anh: trình độ → mục → chủ đề. Thay cho `select`, vì một danh sách

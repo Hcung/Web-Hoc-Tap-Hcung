@@ -2075,7 +2075,12 @@ function openAccount(mode) {
       Accounts.logout();
       Progress.data = null;      // đọc lại khoá của khách
       closeAccount();
-      paint();
+      /* Đăng xuất phải đưa về cổng, không chỉ xoá session.
+         Nếu chỉ xoá session thì trang phía sau vẫn còn nguyên trong DOM — người vừa đăng
+         xuất vẫn đọc được nội dung của chính mình, và người dùng chung máy thấy nội dung đó
+         khi mở lại tab. Đóng cổng là cách duy nhất để thật sự ra khỏi. */
+      document.getElementById('view').innerHTML = '';
+      showGate('login');
       toast('Đã đăng xuất', 'ok');
     });
     body.appendChild(out);
@@ -2274,63 +2279,235 @@ function paintPoints(near) {
   lastPoints = now;
 }
 
+/* ═══════════════════════════════════════ cổng vào ══
+ *
+ * Màn chặn toàn trang, dựng bằng JS chứ không nằm trong HTML.
+ *
+ * Đặt trong HTML thì nội dung trang đã có trong DOM trước khi ai đăng nhập — một người mở
+ * DevTools là đọc được toàn bộ câu hỏi dù chưa có tài khoản. Dựng bằng JS và **không gọi**
+ * `paint()` cho tới khi qua cổng thì DOM thật sự trống.
+ *
+ * Nội dung câu hỏi vẫn nằm trong các tệp `.js` công khai — web tĩnh không giấu được điều
+ * đó, và không nên giả vờ giấu. Cổng này chặn người **lướt vào xem**, không chặn người
+ * quyết tâm đọc mã nguồn.
+ */
+function showGate(mode) {
+  let g = document.getElementById('gate');
+  if (g) { g.hidden = false; return; }
+
+  g = document.createElement('div');
+  g.className = 'gate';
+  g.id = 'gate';
+
+  const me = (typeof Accounts !== 'undefined') ? Accounts.current() : null;
+  if (me) { g.hidden = true; return; }
+
+  g.innerHTML = `
+    <div class="gate-bg" aria-hidden="true"><i></i><i></i><i></i></div>
+    <div class="gate-box">
+      <div class="gate-brand">
+        <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor"
+             stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/>
+          <path d="M4 20.5A2.5 2.5 0 0 1 6.5 18H20"/>
+        </svg>
+        <b>Hcung</b>
+      </div>
+      <h1 class="gate-title">Đăng nhập để học</h1>
+      <p class="gate-sub">Cần tài khoản do thầy duyệt. Chưa có thì bấm “Tạo tài khoản” bên dưới.</p>
+      <div id="gate-body"></div>
+      <div class="auth-msg" id="gate-msg" hidden></div>
+      <p class="gate-foot">
+        <span id="gate-net">đang kiểm tra kết nối…</span>
+      </p>
+    </div>`;
+  document.body.appendChild(g);
+  document.body.classList.add('gated');
+
+  gatePane(mode || 'login');
+
+  /* Nói thật về trạng thái máy chủ — quan trọng vì đây là lý do duy nhất khiến đăng nhập hỏng */
+  const net = document.getElementById('gate-net');
+  if (typeof Accounts !== 'undefined') {
+    net.textContent = Accounts.offline
+      ? 'Máy chủ không phản hồi — đang dùng tài khoản lưu trên máy này.'
+      : 'Máy chủ đã kết nối. Điểm và bảng xếp hạng dùng chung.';
+    net.className = Accounts.offline ? 'warn' : 'ok';
+  }
+}
+
+function closeGate() {
+  const g = document.getElementById('gate');
+  if (g) g.remove();
+  document.body.classList.remove('gated');
+}
+
+function gateMsg(text) {
+  const m = document.getElementById('gate-msg');
+  if (!m) return;
+  m.textContent = text || '';
+  m.hidden = !text;
+}
+
+/** Hai pane trong cổng: đăng nhập và đăng ký. Dùng lại đúng logic của `openAccount`. */
+function gatePane(mode) {
+  const body = document.getElementById('gate-body');
+  if (!body) return;
+  body.innerHTML = '';
+  gateMsg('');
+
+  const seg = el('div', 'seg gate-seg');
+  [['login', 'Đăng nhập'], ['register', 'Tạo tài khoản']].forEach(([id, label]) => {
+    const b = el('button', 'seg-b' + (mode === id ? ' active' : ''), label);
+    b.addEventListener('click', () => gatePane(id));
+    seg.appendChild(b);
+  });
+  body.appendChild(seg);
+
+  if (mode === 'register') return gateRegister(body);
+  return gateLogin(body);
+}
+
+function gateLogin(body) {
+  const box = el('div');
+  box.innerHTML = `
+    <label class="fld"><span>Tên đăng nhập</span>
+      <input id="gk-u" autocomplete="username" maxlength="24" autofocus></label>
+    <label class="fld"><span>Mật khẩu</span>
+      <input id="gk-p" type="password" autocomplete="current-password"></label>
+    <button class="btn primary wide" id="gk-go">Đăng nhập</button>`;
+  body.appendChild(box);
+
+  const go = async () => {
+    const btn = $('#gk-go', box);
+    btn.disabled = true;
+    btn.textContent = 'Đang kiểm…';
+    try {
+      const u = await Accounts.login($('#gk-u', box).value, $('#gk-p', box).value);
+      closeGate();
+      Progress.data = null;
+      enterSite();
+      const av = $('#avatar-initial');
+      if (av) av.textContent = (u.display || '?').charAt(0).toUpperCase();
+      toast('Chào ' + u.display, 'ok');
+    } catch (e) {
+      gateMsg(e.code === 'pending'
+        ? e.message + ' (thầy chưa duyệt)'
+        : e.message);
+      btn.disabled = false;
+      btn.textContent = 'Đăng nhập';
+    }
+  };
+
+  $('#gk-go', box).addEventListener('click', go);
+  ['gk-u', 'gk-p'].forEach((id) => {
+    $('#' + id, box).addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
+  });
+  setTimeout(() => { const i = $('#gk-u', box); if (i) i.focus(); }, 60);
+}
+
+function gateRegister(body) {
+  const hints = (typeof Accounts !== 'undefined' && Accounts.classes) ? Accounts.classes() : [];
+  const hint = hints.length ? ' · có: ' + hints.map((c) => c.code).slice(0, 6).join(', ') : '';
+
+  const box = el('div');
+  box.innerHTML = `
+    <label class="fld"><span>Tên đăng nhập</span>
+      <input id="gr-u" autocomplete="username" maxlength="24" placeholder="3–24 ký tự, chữ thường"></label>
+    <label class="fld"><span>Mật khẩu</span>
+      <input id="gr-p" type="password" autocomplete="new-password" placeholder="ít nhất 6 ký tự"></label>
+    <label class="fld"><span>Tên hiển thị</span>
+      <input id="gr-d" maxlength="24" placeholder="Ví dụ: Minh Anh"></label>
+    <label class="fld"><span>Mã lớp${esc(hint)}</span>
+      <input id="gr-c" maxlength="8" placeholder="hỏi thầy mã lớp" style="text-transform:uppercase"></label>
+    <button class="btn primary wide" id="gr-go">Gửi đăng ký</button>
+    <p class="tiny" style="margin-top:10px">${(typeof Accounts !== 'undefined' && Accounts.offline)
+      ? 'Máy chủ không phản hồi — tài khoản sẽ lưu trên máy này.'
+      : 'Gửi xong phải chờ thầy duyệt mới đăng nhập được.'}</p>`;
+  body.appendChild(box);
+
+  $('#gr-go', box).addEventListener('click', async () => {
+    const btn = $('#gr-go', box);
+    btn.disabled = true;
+    btn.textContent = 'Đang gửi…';
+    try {
+      const u = await Accounts.register({
+        username: $('#gr-u', box).value,
+        password: $('#gr-p', box).value,
+        display: $('#gr-d', box).value,
+        cls: $('#gr-c', box).value,
+      });
+
+      if (u.pending) {
+        body.innerHTML = `
+          <div class="gate-done">
+            <div class="gate-done-i">⏳</div>
+            <h3>Đã gửi đăng ký</h3>
+            <p class="tiny">Tài khoản <b>@${esc(u.username)}</b> đang chờ thầy duyệt.</p>
+            <p class="tiny">Duyệt xong thì quay lại đây đăng nhập.</p>
+          </div>`;
+        return;
+      }
+
+      closeGate();
+      Progress.data = null;
+      enterSite();
+      toast('Đã tạo tài khoản · lớp ' + (u.cls || '—'), 'ok');
+    } catch (e) {
+      gateMsg(e.message);
+      btn.disabled = false;
+      btn.textContent = 'Gửi đăng ký';
+    }
+  });
+}
+
 function boot() {
+  /*
+   * Cổng vào — phải đăng nhập trước khi thấy bất kỳ nội dung nào.
+   *
+   * ## Vì sao chặn ở đây, không phải ở từng tab
+   *
+   * Chặn rải rác trong từng hàm vẽ thì chỉ cần một chỗ quên là hở. Chặn ở `boot()` nghĩa
+   * là **không có gì được vẽ** cho tới khi biết người dùng là ai: toàn bộ nội dung, bộ câu
+   * hỏi, bảng xếp hạng, tiến độ — tất cả đều đi qua một cửa.
+   *
+   * ## Nhưng vẫn phải chịu được máy chủ chết
+   *
+   * Render ngủ sau 15 phút. Nếu chặn cứng thì cả lớp không học được vì một dịch vụ miễn phí.
+   * Nên có **đường dự phòng**: tài khoản lưu tại máy (cùng cơ chế cũ) vẫn dùng được khi
+   * máy chủ không trả lời. Cổng chặn người lạ, không chặn người có tài khoản trên máy này.
+   */
   Progress.load();
   Proctor.start();
-
-  const bonus = Progress.loginBonus();
-  if (bonus > 0) toast('Đăng nhập hôm nay: +' + bonus.toFixed(2) + ' điểm', 'ok');
 
   $$('[data-go]').forEach((b) => b.addEventListener('click', (e) => {
     e.preventDefault();
     goTab(b.dataset.go === 'home' ? 'home' : b.dataset.go);
   }));
 
-  /* tài khoản */
   const avatar = $('#avatar-btn');
   if (avatar) avatar.addEventListener('click', () => openAccount('login'));
   $$('[data-close]').forEach((b) => b.addEventListener('click', closeAccount));
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') closeAccount();
   });
-  if (typeof Accounts !== 'undefined') {
-    const me = Accounts.current();
-    const initial = $('#avatar-initial');
-    if (me && initial) initial.textContent = me.display.charAt(0).toUpperCase();
 
-    /* Kết nối máy chủ sau khi trang đã vẽ xong.
-
-       `init()` chờ tối đa 3 giây, nên không được nằm trên đường tới màn hình đầu tiên:
-       học sinh mở web lúc Render đang ngủ sẽ nhìn màn hình trắng ba giây. Gọi sau `paint()`,
-       và khi có kết quả thì chỉ vá lại phần phụ thuộc (tên, điểm, chế độ offline). */
-    Accounts.init().then(async () => {
-      const cur = Accounts.current();
-      const av = $('#avatar-initial');
-      if (cur && av) av.textContent = cur.display.charAt(0).toUpperCase();
-      paintPoints();
-      if (!Accounts.offline) ServerSync.resume();
-      if (State.view === 'board') paint(false);
-    });
-  }
   initScrollShadow();
 
   window.addEventListener('hashchange', () => {
+    if (gateOpen()) return;
     fromHash();
     paint(false);
   });
 
-  fromHash();
-  paint();
-  paintPoints();
-
-  /* trạng thái công khai: không chặn trang, không bắt buộc có máy chủ */
+  /* Trạng thái công khai — chạy trước cổng, để thông báo bảo trì vẫn hiện được. */
   if (typeof Status !== 'undefined') {
     Status.load().then((s) => {
       if (!s) return;
       if (s.maintenance) {
         document.body.appendChild(Status.curtain(s.note));
         setInterval(() => Status.load().then((x) => {
-          if (x && !x.maintenance) location.reload();
+          if (!x || !x.maintenance) location.reload();
         }), 60000);
         return;
       }
@@ -2341,6 +2518,57 @@ function boot() {
       }
     });
   }
+
+  /*
+   * Trình tự khởi động:
+   *   1. hỏi máy chủ xem có phiên còn sống không
+   *   2. có phiên → mở cổng, vẽ trang
+   *   3. không có → dựng màn đăng nhập, **không vẽ gì cả**
+   */
+  const ready = (typeof Accounts !== 'undefined')
+    ? Accounts.init()
+    : Promise.resolve({ online: false });
+
+  ready.then(() => {
+    if (typeof Accounts !== 'undefined') {
+      const me = Accounts.current();
+      const av = $('#avatar-initial');
+      if (me && av) av.textContent = me.display.charAt(0).toUpperCase();
+    }
+
+    if (!hasSession()) {
+      showGate();
+      return;
+    }
+
+    enterSite();
+  });
 }
+
+/** Có ai đang đăng nhập không — ở tầng máy chủ hay tầng máy này. */
+function hasSession() {
+  if (typeof Accounts === 'undefined') return true;   // không có module tài khoản: để web mở
+  return !!Accounts.current();
+}
+
+/** Cổng đang mở (chưa vào web). Dùng để chặn `hashchange` vẽ trộm nội dung. */
+function gateOpen() {
+  const g = document.getElementById('gate');
+  return !!g && !g.hidden;
+}
+
+/** Vào web lần đầu: vẽ trang, phát thưởng đăng nhập, nối hàng đợi điểm. */
+function enterSite() {
+  const bonus = Progress.loginBonus();
+  if (bonus > 0) toast('Đăng nhập hôm nay: +' + bonus.toFixed(2) + ' điểm', 'ok');
+
+  fromHash();
+  paint();
+  paintPoints();
+
+  if (typeof Accounts !== 'undefined' && !Accounts.offline) ServerSync.resume();
+  if (State.view === 'board') paint(false);
+}
+
 
 window.addEventListener('DOMContentLoaded', boot);
