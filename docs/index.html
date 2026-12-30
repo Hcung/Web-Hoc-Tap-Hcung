@@ -2,7 +2,15 @@
 <html lang="vi">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="viewport" id="vp" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<script>
+  /* `interactive-widget` chi co tren Chromium; WebKit (iOS) ghi mot canh bao console cho
+     tham so no khong hieu. Gan dong nay sau khi trinh duyet da doc the meta, chi tren Android. */
+  if (/Android/.test(navigator.userAgent)) {
+    document.getElementById('vp').setAttribute('content',
+      'width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content');
+  }
+</script>
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#0a0e1a">
 <title>Hcung · Web Học Tập</title>

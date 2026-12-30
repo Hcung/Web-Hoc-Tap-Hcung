@@ -38,3 +38,6 @@ desktop.ini
 /docs/data/*.bak
 /docs/data/*.bak2
 /docs/data/*.before-term
+
+# kiem tra thiet bi bang Playwright
+/.playwright-mcp/
