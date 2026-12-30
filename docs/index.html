@@ -60,8 +60,24 @@
     </nav>
 
     <div class="topbar-right">
-      <div class="chip" id="points-chip" title="Điểm của bạn">0.00</div>
-      <button class="avatar-btn" id="avatar-btn" aria-label="Tài khoản"><span id="avatar-initial">?</span></button>
+      <!--
+        Hồ sơ thu gọn: tên + lớp + điểm, thay cho avatar tròn.
+
+        Avatar chỉ có một chữ cái — người học không biết mình đang đăng nhập bằng tài khoản
+        nào, và trên máy dùng chung của lớp thì đó là câu hỏi thật. Tên + lớp + điểm trả lời
+        được ngay, không phải mở ngăn kéo.
+
+        `#avatar-initial` và `#avatar-btn` giữ nguyên id để `app.js` cũ vẫn chạy — chỉ đổi
+        hình thức bên trong.
+      -->
+      <button class="who" id="avatar-btn" aria-label="Tài khoản">
+        <span class="who-main">
+          <b id="who-name">Khách</b>
+          <i id="who-class">chưa đăng nhập</i>
+        </span>
+        <span class="chip" id="points-chip" title="Điểm của bạn">0.00</span>
+        <span id="avatar-initial" hidden>?</span>
+      </button>
     </div>
   </div>
 </header>

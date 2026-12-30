@@ -238,6 +238,81 @@ p { margin: 0; }
 .avatar-btn:active { transform: scale(.94); }
 @media (hover: hover) and (pointer: fine) { .avatar-btn:hover { border-color: var(--accent); } }
 
+/* ══════════════════════════════════════ hồ sơ trên thanh trên ══
+ *
+ * Tên + lớp + điểm, thay cho avatar một chữ cái.
+ *
+ * Lý do: trên máy dùng chung của lớp, một chữ cái không trả lời được "tôi đang đăng nhập
+ * bằng tài khoản nào". Tên và lớp trả lời ngay, không phải mở ngăn kéo.
+ *
+ * Điểm hiện **đầy đủ hai chữ số thập phân** (0.06, không phải 0.1) — người học theo dõi
+ * từng phần nhỏ sau mỗi câu, làm tròn sẽ làm mất phản hồi.
+ */
+.who {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px 4px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  color: var(--txt);
+  font: inherit;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  max-width: 46vw;
+  transition: border-color var(--dur-fast) var(--ease-in-out),
+              transform var(--dur-instant) var(--ease-out-expo);
+}
+.who:active { transform: scale(.97); }
+@media (hover: hover) and (pointer: fine) { .who:hover { border-color: var(--accent); } }
+
+.who-main {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  line-height: 1.15;
+  min-width: 0;
+}
+.who-main b {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--txt);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 22ch;
+}
+.who-main i {
+  font-style: normal;
+  font-size: 10px;
+  color: var(--txt-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 22ch;
+}
+
+/* chip điểm nằm trong `.who`: bỏ viền riêng để không thành hai khung lồng nhau */
+.who .chip {
+  border: 0;
+  background: color-mix(in oklab, var(--accent) 12%, transparent);
+  height: 24px;
+  padding: 0 8px;
+  min-width: 52px;
+  flex-shrink: 0;
+}
+
+/* điện thoại: bỏ dòng lớp, giữ tên và điểm — thanh trên không đủ chỗ cho ba thứ */
+@media (max-width: 560px) {
+  .who { max-width: 52vw; padding: 3px 5px 3px 8px; gap: 6px; }
+  .who-main i { display: none; }
+  .who-main b { max-width: 13ch; font-size: 12px; }
+  .who .chip { min-width: 46px; font-size: 11.5px; }
+}
+
 /* ── khung chung ────────────────────────────────────────────── */
 
 .sect-title { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 18px; }

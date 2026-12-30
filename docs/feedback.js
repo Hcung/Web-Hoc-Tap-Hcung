@@ -133,7 +133,12 @@ const Feedback = {
         });
         clearTimeout(timer);
         if (res.ok) return { sent: true, saved: false };
-        throw new Error('HTTP ' + res.status);
+        let msg = 'HTTP ' + res.status;
+        try {
+          const j = await res.json();
+          if (j && j.error) msg = j.error;
+        } catch { /* giữ mã HTTP */ }
+        return { sent: false, saved: false, error: msg, rejected: res.status >= 400 && res.status < 500 };
       } catch (e) {
         /* server tắt hoặc lỗi mạng: rơi xuống nhánh lưu tạm */
         this.enqueue(payload);

@@ -55,7 +55,7 @@ const Accounts = {
 
     try {
       const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), 3000);
+      const timer = setTimeout(() => ctrl.abort(), 12000);
       const res = await fetch(this.api + '/api/quiz/auth/classes', {
         signal: ctrl.signal,
         cache: 'no-store',

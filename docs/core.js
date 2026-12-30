@@ -6,9 +6,10 @@
 
   Bốn thứ được tính ở đây:
 
-    điểm học    +0,2 mỗi bài học xong, +0,2 mỗi đề xong
+    mastery     làm đề / đấu trường: điểm/10 × 1 (= % của 10đ, vd 6,5/10 → +0,65đ)
+                bài luyện 1 câu: +0,20 khi trả lời đúng, 0,00 khi sai
     đăng nhập   + random 0,01–0,5 mỗi ngày
-    vinh danh   điểm tích theo môn, dùng cho bảng xếp hạng
+    vinh danh   điểm mastery tích theo môn, dùng cho bảng xếp hạng
     lộ trình    đề nâng cao mở khi một đề cơ bản đạt >= 8,5/10
 
   `localStorage` trả về chuỗi, nên mọi chỗ đọc đều parse và mọi chỗ ghi đều làm tròn
@@ -99,8 +100,16 @@ const Progress = {
     return !!this.load().lessons[subject + '|' + topic];
   },
 
-  /** +0,2 cho một bài, một lần duy nhất. */
-  finishLesson(subject, topic) {
+  /** Quy đổi điểm thang 10 sang điểm mastery: 6,5/10 (65%) → +0,65. */
+  masteryFromScore(outOf10) {
+    const s = Number(outOf10);
+    if (!Number.isFinite(s) || s <= 0) return 0;
+    return round2(Math.min(10, s) / 10);
+  },
+
+  /** +0,20 cho một bài luyện 1 câu khi trả lời đúng (một lần duy nhất); sai thì 0. */
+  finishLesson(subject, topic, correct = true) {
+    if (!correct) return 0;
     const p = this.load();
     const k = subject + '|' + topic;
     if (p.lessons[k]) return 0;
@@ -110,14 +119,30 @@ const Progress = {
     return 0.2;
   },
 
-  /** +0,2 cho một đề, một lần duy nhất. */
-  finishPaper(paperId) {
+  /**
+   * Cộng điểm mastery cho một đề (một lần duy nhất):
+   * làm được bao nhiêu % của 10đ thì cộng tương ứng, ví dụ 6,5/10 (65%) → +0,65.
+   */
+  finishPaper(paperId, outOf10) {
     const p = this.load();
     if (p.papers[paperId] && p.papers[paperId].paid) return 0;
-    p.points = round2(p.points + 0.2);
-    if (p.papers[paperId]) p.papers[paperId].paid = true;
+    const gain = this.masteryFromScore(outOf10);
+    if (gain > 0) p.points = round2(p.points + gain);
+    if (p.papers[paperId]) {
+      p.papers[paperId].paid = true;
+      p.papers[paperId].mastery = gain;
+    }
     this.save();
-    return 0.2;
+    return gain;
+  },
+
+  /** Cộng điểm mastery cho một lượt đấu trường theo % đúng trên thang 10. */
+  finishSprint(outOf10) {
+    const p = this.load();
+    const gain = this.masteryFromScore(outOf10);
+    if (gain > 0) p.points = round2(p.points + gain);
+    this.save();
+    return gain;
   },
 
   /** Thưởng đăng nhập: random 0,01–0,5, mỗi ngày một lần. */
@@ -158,15 +183,13 @@ const Progress = {
   },
 
   /**
-   * Điểm vinh danh cho một lượt làm bài.
+   * Điểm vinh danh / mastery cho một lượt làm bài.
    *
-   * Công thức: điểm thi (0–10) nhân hệ số, cộng thưởng nếu đề nâng cao. Đề nâng cao đáng
-   * hơn đề cơ bản để bảng xếp hạng không chỉ toàn người làm đề dễ.
+   * Quy tắc mới: đúng bằng điểm trên thang 10 chia 10 (% của 10đ), ví dụ 6,5/10 → +0,65.
    */
-  addBoardPoints(subject, outOf10, tier) {
+  addBoardPoints(subject, outOf10) {
     const p = this.load();
-    const factor = tier === 'advanced' ? 1.5 : tier === 'sprint' ? 0.4 : 1.0;
-    const gain = round2(Math.max(0, outOf10) * factor);
+    const gain = this.masteryFromScore(outOf10);
     if (gain <= 0) return 0;
     p.board[subject] = round2((Number(p.board[subject]) || 0) + gain);
     this.save();

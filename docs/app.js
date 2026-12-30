@@ -232,10 +232,11 @@ function render(root) {
 }
 
 function renderTracks(root) {
-  const p = Progress.state('');
+  const me = (typeof Accounts !== 'undefined') ? Accounts.current() : null;
+  const pts = (me && me.server) ? Number(me.points) || 0 : Progress.state('').points;
   const head = el('div', 'sect-title');
   head.innerHTML = `<h2>Chọn phần để học</h2>
-    <span class="sub">${p.points.toFixed(2)} điểm · lộ trình mở dần theo điểm thi</span>`;
+    <span class="sub">${pts.toFixed(2)} điểm · lộ trình mở dần theo điểm thi</span>`;
   root.appendChild(head);
 
   const box = el('div', 'tracks');
@@ -611,9 +612,9 @@ function answer(given) {
   card.appendChild(fb);
   typeset(fb);
 
-  const got = Progress.finishLesson(q.subject, q.topic);
+  const got = Progress.finishLesson(q.subject, q.topic, ok);
   if (got > 0) {
-    toast('+' + got.toFixed(2) + ' điểm · xong bài', 'ok');
+    toast('+' + got.toFixed(2) + ' điểm mastery · xong bài', 'ok');
     /* Đẩy lên máy chủ với id ổn định: cùng một bài luôn sinh cùng một id, nên gửi lại sau
        khi mất mạng không cộng hai lần. */
     ServerSync.push({
@@ -1031,21 +1032,32 @@ function submitExam(btn) {
   const { outOf10, deducted } = Progress.recordPaper(
     paper.id, paper.subject, paper.tier, raw, ai,
   );
-  const got = Progress.finishPaper(paper.id);
+  const pct = Math.round(Math.max(0, Math.min(10, outOf10)) * 10);
+  const got = Progress.finishPaper(paper.id, outOf10);
   const st = Progress.state(paper.subject);
 
-  /* điểm đua top */
-  const gain = Progress.addBoardPoints(paper.subject, outOf10, paper.tier);
+  /* điểm vinh danh / mastery: cùng tỉ lệ % của 10đ (vd 6,5/10 → +0,65) */
+  if (got > 0) Progress.addBoardPoints(paper.subject, outOf10);
 
   /* Một đề chỉ được tính một lần lên bảng của máy chủ, dù làm lại bao nhiêu lượt: id gắn
      với `paper.id`, không với lượt làm. Làm lại để lấy điểm cao hơn là chuyện bình thường;
      cày điểm bằng cách làm đi làm lại một đề thì không. */
-  ServerSync.push({
-    id: 'paper:' + paper.id,
-    kind: 'paper',
-    subject: paper.subject,
-    value: outOf10,
-  }, { best: st.best });
+  if (got > 0) {
+    ServerSync.push({
+      id: 'paper:' + paper.id,
+      kind: 'paper',
+      subject: paper.subject,
+      value: got,
+    }, { best: st.best });
+  } else {
+    /* Vẫn cập nhật mốc điểm cao nhất môn nếu học sinh làm lại để mở đề nâng cao. */
+    ServerSync.push({
+      id: 'paper:' + paper.id,
+      kind: 'paper',
+      subject: paper.subject,
+      value: 0,
+    }, { best: st.best });
+  }
 
   const root = $('#view');
   root.innerHTML = '';
@@ -1055,11 +1067,11 @@ function submitExam(btn) {
   head.innerHTML = `
     <div class="result-score">${outOf10.toFixed(2)}<span>/10</span></div>
     <div class="result-meta">
-      <p><b>${correct}/${qs.length}</b> câu đúng</p>
+      <p><b>${correct}/${qs.length}</b> câu đúng (${pct}% của 10đ)</p>
       ${ai ? `<p class="tiny" style="color:var(--bad)">Trừ 40% do tín hiệu AI:
         ${esc(Proctor.reason() || 'bị đánh dấu')} · mất ${deducted.toFixed(2)} điểm</p>` : ''}
-      ${got > 0 ? `<p class="tiny">+${got.toFixed(2)} điểm vì hoàn thành đề</p>` : ''}
-      ${gain > 0 ? `<p class="tiny">+${gain.toFixed(2)} điểm vinh danh</p>` : ''}
+      ${got > 0 ? `<p class="tiny" style="color:var(--ok)">+${got.toFixed(2)} điểm mastery (${pct}% của 10đ)</p>`
+        : '<p class="tiny">Đề này đã tính mastery trước đó</p>'}
       <p class="tiny">Cao nhất môn này trên đề cơ bản: ${st.best.toFixed(2)}/10
         ${st.advancedOpen ? '· đề nâng cao đã mở' : '· còn thiếu ' + st.need.toFixed(2)}</p>
     </div>`;
@@ -1354,9 +1366,14 @@ function finishSprint() {
     </div>`;
   root.appendChild(head);
 
-  /* điểm vinh danh cho lượt đấu */
-  const gain = Progress.addBoardPoints(s.subject, score / 12, 'sprint');
-  if (gain > 0) root.appendChild(el('p', 'tiny', `+${gain.toFixed(2)} điểm vinh danh`));
+  /* điểm mastery cho lượt đấu: tỉ lệ làm đúng trên thang 10 (% của 10đ → +mastery) */
+  const outOf10 = weighted > 0 ? (earned / weighted) * 10 : 0;
+  const pct = Math.round(Math.max(0, Math.min(10, outOf10)) * 10);
+  const gain = Progress.finishSprint(outOf10);
+  if (gain > 0) {
+    Progress.addBoardPoints(s.subject, outOf10);
+    root.appendChild(el('p', 'tiny', `+${gain.toFixed(2)} điểm mastery (${pct}% của 10đ)`));
+  }
 
   /* Lượt đấu cũng được tính, nhưng id có `at` nên mỗi lượt là một sự kiện riêng — cày
      đấu trường vẫn cộng điểm, đó là thiết kế của đấu trường, không phải lỗi. */
@@ -2004,9 +2021,14 @@ function renderFeedback(root) {
       Feedback.files = [];
       paintFiles();
       toast('Đã gửi góp ý', 'ok');
+    } else if (r.rejected) {
+      status.textContent = 'Máy chủ từ chối: ' + (r.error || 'nội dung chưa hợp lệ');
+      status.style.color = 'var(--bad)';
+      toast(r.error || 'Nội dung chưa hợp lệ', 'bad');
     } else {
-      status.textContent = 'Chưa gửi được (máy thầy đang tắt). Nội dung đã lưu trên máy bạn — '
-        + 'bấm "Sao chép nội dung" để gửi qua Zalo, hoặc thử lại sau.';
+      status.textContent = 'Chưa gửi được tới máy chủ'
+        + (r.error ? ' (' + r.error + ')' : '')
+        + '. Nội dung đã lưu trên máy bạn — bấm "Sao chép nội dung" để gửi qua Zalo, hoặc thử lại sau.';
       status.style.color = 'var(--bad)';
       toast('Chưa gửi được — đã lưu tạm trên máy', 'bad');
     }
@@ -2022,11 +2044,17 @@ function renderProgress(root) {
     '<h2>Tiến độ của bạn</h2><span class="sub">lưu trong máy này</span>'));
 
   const p = Progress.load();
-  const lessons = Object.keys(p.lessons).length;
-  const papers = Object.keys(p.papers).length;
+  const me = (typeof Accounts !== 'undefined') ? Accounts.current() : null;
+  const pts = (me && me.server) ? Number(me.points) || 0 : p.points;
+  const lessons = (me && me.server && Number.isFinite(Number(me.lessons)))
+    ? Math.max(Object.keys(p.lessons).length, Number(me.lessons))
+    : Object.keys(p.lessons).length;
+  const papers = (me && me.server && Number.isFinite(Number(me.papers)))
+    ? Math.max(Object.keys(p.papers).length, Number(me.papers))
+    : Object.keys(p.papers).length;
 
   const stats = el('div', 'hero-stats');
-  [['Điểm', p.points.toFixed(2)], ['Bài đã học', lessons], ['Đề đã làm', papers]].forEach(([label, val]) => {
+  [['Điểm', pts.toFixed(2)], ['Bài đã học', lessons], ['Đề đã làm', papers]].forEach(([label, val]) => {
     const s = el('div', 'hero-stat');
     s.innerHTML = `<b>${esc(String(val))}</b><span>${esc(label)}</span>`;
     stats.appendChild(s);
@@ -2418,6 +2446,7 @@ function paintPoints(near) {
   const me = (typeof Accounts !== 'undefined') ? Accounts.current() : null;
   const now = (me && me.server) ? Number(me.points) || 0 : Progress.state('').points;
   chip.textContent = now.toFixed(2);
+  paintWho();
 
   /* phát hiện điểm tăng để chạy hiệu ứng — không chạy khi mới tải trang */
   if (lastPoints !== null && now > lastPoints + 0.0001) {
@@ -2535,8 +2564,7 @@ function gateLogin(body) {
       closeGate();
       Progress.data = null;
       enterSite();
-      const av = $('#avatar-initial');
-      if (av) av.textContent = (u.display || '?').charAt(0).toUpperCase();
+      paintWho();
       toast('Chào ' + u.display, 'ok');
     } catch (e) {
       gateMsg(e.code === 'pending'
@@ -2645,6 +2673,43 @@ function gateRegister(body) {
   });
 }
 
+/**
+ * Vẽ hồ sơ trên thanh trên: tên, lớp, điểm.
+ *
+ * Gọi ở ba chỗ: sau khi khởi động, sau khi đăng nhập, sau khi đổi điểm. Một hàm duy nhất
+ * để ba chỗ không thể hiện ba trạng thái khác nhau.
+ *
+ * Điểm hiện đủ **hai chữ số thập phân** — `0.06` chứ không phải `0.1`. Người học theo dõi
+ * từng phần nhỏ sau mỗi câu; làm tròn là làm mất phản hồi.
+ */
+function paintWho() {
+  const nameEl = document.getElementById('who-name');
+  const clsEl = document.getElementById('who-class');
+  if (!nameEl || !clsEl) return;
+
+  const me = (typeof Accounts !== 'undefined') ? Accounts.current() : null;
+  if (!me) {
+    nameEl.textContent = 'Khách';
+    clsEl.textContent = 'chưa đăng nhập';
+    nameEl.title = '';
+    return;
+  }
+
+  nameEl.textContent = me.display || me.username || 'Khách';
+  nameEl.title = me.display || '';
+
+  /* Lớp: ưu tiên tên lớp đầy đủ từ danh sách, không có thì dùng mã. */
+  let cls = '';
+  if (typeof Accounts !== 'undefined' && Accounts.classOf) {
+    const c = Accounts.classOf(me);
+    if (c) cls = c.name || c.code || '';
+  }
+  if (!cls && me.cls) cls = 'Lớp ' + me.cls;
+
+  clsEl.textContent = cls || 'chưa có lớp';
+  clsEl.title = me.cls || '';
+}
+
 function boot() {
   /*
    * Cổng vào — phải đăng nhập trước khi thấy bất kỳ nội dung nào.
@@ -2730,7 +2795,8 @@ function boot() {
     if (typeof Accounts !== 'undefined') {
       const me = Accounts.current();
       const av = $('#avatar-initial');
-      if (me && av) av.textContent = me.display.charAt(0).toUpperCase();
+      if (av) av.hidden = true;
+      paintWho();
 
       /* Cổng đã dựng trước đó: cập nhật lại dòng trạng thái mạng cho đúng sự thật. */
       const net = document.getElementById('gate-net');

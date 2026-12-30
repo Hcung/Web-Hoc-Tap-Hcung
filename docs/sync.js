@@ -105,14 +105,16 @@ const ServerSync = {
 
     this._sending = true;
     try {
-      const me = Accounts.current();
-      const st = (typeof Progress !== 'undefined') ? Progress.state(me ? me.cls : '') : null;
+      const st = (typeof Progress !== 'undefined') ? Progress.state('') : null;
+      /* `best` chỉ gửi khi có số thật — nếu không, một lần flush không kèm kết quả đề sẽ
+         đẩy `undefined`/0 và máy chủ có thể ghi đè mốc điểm cao nhất của môn. */
+      const best = Number.isFinite(Number(this._best)) && Number(this._best) > 0 ? this._best : undefined;
 
       const out = await Accounts.pushProgress({
         events: q.slice(0, 60),
         lessons: st ? st.lessons : undefined,
         papers: st ? st.papers : undefined,
-        best: this._best,
+        best,
       });
 
       if (out) {
