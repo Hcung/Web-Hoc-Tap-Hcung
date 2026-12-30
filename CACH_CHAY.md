@@ -11,8 +11,8 @@ docs/data/*.js                   admin-data/feedback/
 ```
 
 GitHub Pages phục vụ tệp tĩnh. Nó không chạy được chương trình, nhưng web học tập cũng
-không cần chương trình: mọi câu hỏi nằm trong `docs/data/*.js`, việc chấm điểm chạy trong
-trình duyệt, điểm lưu trong `localStorage`.
+không cần: mọi câu hỏi nằm trong `docs/data/*.js`, việc chấm điểm chạy trong trình duyệt,
+điểm lưu trong `localStorage`.
 
 Máy ở nhà chỉ làm bốn việc mà trình duyệt không làm được: nhận góp ý, bật bảo trì, xuất dữ
 liệu, chạy kiểm tra.
@@ -21,15 +21,37 @@ liệu, chạy kiểm tra.
 
 ---
 
+## 0. Gõ lệnh trong PowerShell
+
+PowerShell không chạy tệp ở thư mục hiện tại nếu thiếu `.\`. Đó là lý do `run.bat` báo
+"not recognized".
+
+```
+.\run.bat          hoặc   .\run.ps1
+.\run.bat push     hoặc   .\run.ps1 push
+.\run.bat export   hoặc   .\run.ps1 export
+.\run.bat check    hoặc   .\run.ps1 check
+```
+
+Hoặc nhấp đúp `run.bat` trong Explorer — cách này luôn chạy được.
+
+Nếu Windows chặn script `.ps1`:
+
+```
+powershell -ExecutionPolicy Bypass -File .\run.ps1
+```
+
+Cần **Node 22 trở lên**. Không cần `npm install`, không cần Rust, không cần database.
+
+---
+
 ## 1. Chạy trên máy
 
 ```
-run.bat
+.\run.bat
 ```
 
 Mở http://localhost:8787 để xem web, http://localhost:8787/admin để quản lý.
-
-Không cần cài gì ngoài Node 22+.
 
 ---
 
@@ -38,9 +60,7 @@ Không cần cài gì ngoài Node 22+.
 ### Lần đầu
 
 Trên GitHub: **Settings → Pages → Source: Deploy from a branch → Branch `main`, folder
-`/docs` → Save**.
-
-Sau khoảng một phút, trang có địa chỉ:
+`/docs` → Save**. Sau khoảng một phút:
 
 ```
 https://hcung.github.io/Web-Hoc-Tap-Hcung/
@@ -49,113 +69,147 @@ https://hcung.github.io/Web-Hoc-Tap-Hcung/
 ### Các lần sau
 
 ```
-run.bat push
+.\run.bat push
 ```
 
-Hoặc bằng tay: `git add docs && git commit -m "update" && git push`.
-
-Chỉ thư mục `docs/` được đẩy. `admin/`, `server.js`, `admin-data/` nằm lại trên máy.
+Chỉ `docs/` được đẩy. `admin/`, `server.js`, `admin-data/` nằm lại trên máy.
 
 ---
 
-## 3. Thông báo và bảo trì trên bản công khai
+## 3. Tunnel — để bản công khai hiện thông báo và nhận góp ý
 
-Mặc định bản trên GitHub chạy hoàn toàn tĩnh: không gọi đi đâu, không cần máy ở nhà. Đó là
-cấu hình đúng cho học sinh.
+Mặc định bản trên GitHub chạy hoàn toàn tĩnh. Muốn nó hiện thông báo, hiện màn hình bảo
+trì, hoặc nhận góp ý của học sinh, phải cho nó biết máy ở nhà đang ở đâu.
 
-Muốn bản công khai hiện thông báo hoặc màn hình bảo trì do mình viết, phải cho nó biết địa
-chỉ của máy ở nhà. Ba cách, chọn một:
+### Bật tunnel
 
-### Cách 1 — Cloudflare Tunnel (không mở cổng, không cần IP tĩnh)
+Mở một cửa sổ PowerShell **riêng** (để nó chạy nền):
 
 ```
 cloudflared tunnel --url http://localhost:8787
 ```
 
-Lệnh in ra địa chỉ dạng `https://abc-xyz.trycloudflare.com`. Điền vào `docs/config.js`:
+Nó in ra một địa chỉ:
 
-```js
-window.HCUNG_ADMIN = 'https://abc-xyz.trycloudflare.com';
+```
+https://frame-attend-fell-medical.trycloudflare.com
 ```
 
-Địa chỉ tạm này đổi mỗi lần chạy. Muốn cố định thì tạo tunnel có tên trong tài khoản
-Cloudflare và gán một tên miền con.
+### Dán địa chỉ vào admin
 
-### Cách 2 — mở cổng router + DDNS
+Mở http://localhost:8787/admin → tab **Nội dung** → ô **Địa chỉ tunnel** → dán → **Lưu**.
 
-Mở cổng 8787 trên router, trỏ về máy chạy `server.js`. Dùng No-IP hoặc DuckDNS để có tên
-miền trỏ về IP nhà.
+Bấm Lưu là ghi thẳng vào `docs/config.js`. Rồi:
 
-Lưu ý: `http://` trên một trang `https://` sẽ bị trình duyệt chặn (mixed content). Cần
-HTTPS thì phải có chứng chỉ — tức là quay lại cách 1.
+```
+.\run.bat push
+```
 
-### Cách 3 — không cần
+Sau khoảng một phút, trang trên GitHub bắt đầu hiện thông báo và nhận góp ý.
 
-Bỏ trống `docs/config.js`. Web chạy đầy đủ, chỉ không có thông báo và bảo trì. Học sinh
-vẫn học, vẫn làm đề, vẫn có điểm và bảng vinh danh.
+> Địa chỉ tunnel **đổi mỗi lần khởi động lại** `cloudflared`. Đó là bản chất của quick
+> tunnel miễn phí, không phải lỗi. Mỗi lần đổi thì vào admin dán lại và push.
+
+### Muốn địa chỉ cố định
+
+Tạo named tunnel trong tài khoản Cloudflare, gán một tên miền con. Khi đó địa chỉ không
+đổi và không phải dán lại.
 
 ---
 
-## 4. Ba trạng thái
+## 4. Ba trạng thái của web công khai
 
 | Tình huống | Học sinh thấy |
 |---|---|
-| Bình thường | web đầy đủ, **kể cả khi máy ở nhà tắt** |
+| Không có tunnel, hoặc tunnel tắt | web đầy đủ — học, làm đề, có điểm, có bảng vinh danh |
+| Có tunnel | thêm dải thông báo và nhận được góp ý |
 | Bảo trì bật trong admin | màn hình bảo trì với đúng nội dung mình viết |
-| `config.js` trống | không có dải thông báo, mọi thứ khác bình thường |
 
-Khác biệt cần nhớ: bảo trì là do **mình chủ động bật** và nội dung do **mình viết**. Tắt máy
-không làm web hỏng, vì web không phụ thuộc máy.
+Khác biệt cần nhớ: **bảo trì là do mình chủ động bật**. Tắt máy hay tắt tunnel không làm
+web hỏng — chỉ mất phần thông báo và góp ý.
 
 ---
 
-## 5. Góp ý của học sinh
+## 5. An toàn khi mở tunnel
+
+Tunnel là một địa chỉ **công khai**. Ai biết địa chỉ đều vào được. Server được cấu hình cho
+đúng tình huống đó:
+
+| Đường dẫn | Qua tunnel | Từ máy này |
+|---|---|---|
+| `/` — web học tập | ✅ mở | ✅ |
+| `/api/status` — thông báo, bảo trì | ✅ mở | ✅ |
+| `/api/feedback` — nhận góp ý | ✅ mở | ✅ |
+| `/admin` — bảng quản trị | ❌ **404** | ✅ |
+| `/api/admin/*` — đọc góp ý, đổi cấu hình | ❌ **404** | ✅ |
+
+Bảng quản trị nhận diện bằng header `Host`. cloudflared đổi `Host` thành tên miền tunnel,
+nên một request đi qua tunnel không thể giả làm `localhost`. Đã kiểm bằng 25 ca test.
+
+Chỉ khi thật cần mở admin qua tunnel (ví dụ quản lý từ máy khác trong nhà), đặt biến môi
+trường:
+
+```
+set EXAM_ADMIN_PUBLIC=1
+node server.js
+```
+
+Khi bật, dòng khởi động hiện cảnh báo đỏ. **Đừng bật khi tunnel đang công khai.**
+
+### CORS
+
+Trang ở `hcung.github.io` gọi API ở `*.trycloudflare.com`. Hai tên miền khác nhau nên
+trình duyệt chặn mặc định. Server trả lời CORS cho đúng origin của web, và không cấp quyền
+cho origin lạ. Nếu đổi tên miền web, thêm vào:
+
+```
+set EXAM_ALLOW_ORIGINS=https://ten-mien-moi.example
+```
+
+---
+
+## 6. Góp ý của học sinh
 
 Học sinh gửi từ tab **Góp ý**. Hai đường:
 
 | Tình huống | Chuyện gì xảy ra |
 |---|---|
-| `config.js` có địa chỉ, máy chạy | gửi thẳng, lưu vào `admin-data/feedback/` |
-| `config.js` trống, hoặc máy tắt | lưu vào máy học sinh; em ấy bấm "Sao chép nội dung" và gửi qua Zalo |
+| Tunnel đang bật | gửi thẳng, lưu vào `admin-data/feedback/` |
+| Tunnel tắt, hoặc chưa đặt địa chỉ | lưu vào máy học sinh; em ấy bấm "Sao chép nội dung" và gửi qua Zalo |
 
 Không có bước nào giả vờ đã gửi. Màn hình nói rõ là chưa tới được.
 
-Đọc góp ý: admin → tab **Góp ý**. Ảnh hiện thẳng, bấm vào mở bản đầy đủ. Muốn mở thư mục
-thì vào tab **Công cụ** → "Mở thư mục góp ý".
+Đọc góp ý: admin → tab **Góp ý**. Ảnh hiện thẳng, bấm vào mở bản đầy đủ.
 
 Mỗi báo cáo gồm một tệp `.json` và các ảnh cùng tiền tố. Chép cả cặp ra ngoài là gửi được
 cho người khác, không cần mở gì.
 
 ---
 
-## 6. Cập nhật giao diện
+## 7. Cập nhật giao diện
 
-1. Sửa tệp trong `exam-server/docs/`
-2. `run.bat` để xem thử trên máy
-3. `run.bat push` để đẩy lên GitHub
+1. Sửa tệp trong `docs/`
+2. `.\run.bat` để xem thử
+3. `.\run.bat push` để đẩy lên GitHub
 
-Không có bước build. Sửa tệp là thấy ngay sau khi tải lại trang.
-
----
-
-## 7. Cập nhật dữ liệu
-
-Sửa `exam-server/data/*.json`, rồi:
-
-```
-run.bat export
-```
-
-Lệnh này chạy `../study-and-docs/export_data_js.py`, sinh lại `docs/data/*.js`. Sau đó
-`run.bat push`.
-
-Hoặc bấm **Xuất lại** trong admin → tab **Dữ liệu**.
+Không có bước build.
 
 ---
 
-## 8. Sao lưu
+## 8. Cập nhật dữ liệu
 
-Ba thứ cần giữ:
+Sửa `data/*.json`, rồi:
+
+```
+.\run.bat export
+```
+
+Sinh lại `docs/data/*.js`. Sau đó `.\run.bat push`. Hoặc bấm **Xuất lại** trong admin → tab
+**Dữ liệu**.
+
+---
+
+## 9. Sao lưu
 
 | Đường dẫn | Chứa gì |
 |---|---|
@@ -169,9 +223,9 @@ cái giá của việc không có tài khoản: không thu thập dữ liệu, n
 
 ---
 
-## 9. Chuyển sang máy khác
+## 10. Chuyển sang máy khác
 
 Chép nguyên thư mục `exam-server/`, gồm `server.js`, `docs/`, `admin/`, `data/`. Chạy
-`run.bat`. Không cần cài lại gì.
+`.\run.bat`. Không cần cài lại gì.
 
 `secrets.txt` chứa khoá Gemini — không đưa lên GitHub, nó đã nằm trong `.gitignore`.

@@ -137,6 +137,49 @@ VIEWS.content = async function (root) {
     } catch (e) { toast(e.message, 'bad'); }
   });
 
+  /* ── địa chỉ tunnel ── */
+  const tun = el('section', 'card');
+  tun.innerHTML = `
+    <div class="card-h"><h3>Địa chỉ tunnel</h3></div>
+    <p class="tiny">Để web trên GitHub hiện thông báo và nhận góp ý, nó cần biết máy này ở
+      đâu. Chạy <code>cloudflared tunnel --url http://localhost:8787</code>, chép địa chỉ nó
+      in ra, dán vào đây. Địa chỉ đổi mỗi lần khởi động lại tunnel.</p>
+    <label class="fld"><span>https://…trycloudflare.com</span>
+      <input id="tun-url" type="text" placeholder="https://abc-xyz.trycloudflare.com"></label>
+    <div class="q-actions" style="margin-top:0">
+      <button class="btn primary" id="tun-save">Lưu</button>
+      <button class="btn ghost" id="tun-clear">Xoá địa chỉ</button>
+    </div>
+    <p class="tiny" id="tun-msg" style="margin-top:10px"></p>`;
+  box.appendChild(tun);
+
+  const tunInput = $('#tun-url', tun);
+  const tunMsg = $('#tun-msg', tun);
+
+  try {
+    const cur = await api('/api/admin/tunnel');
+    tunInput.value = cur.url || '';
+    tunMsg.textContent = cur.url
+      ? 'Đang dùng địa chỉ này. Nhớ chạy run.bat push sau khi đổi.'
+      : 'Chưa đặt địa chỉ — web công khai chạy hoàn toàn tĩnh, không có thông báo.';
+  } catch { /* chưa có endpoint: bỏ qua */ }
+
+  const saveTunnel = async (url) => {
+    try {
+      const r = await api('/api/admin/tunnel', { method: 'POST', body: { url } });
+      tunMsg.textContent = r.note || 'Đã lưu';
+      tunMsg.style.color = 'var(--ok)';
+      toast(url ? 'Đã lưu địa chỉ — chạy run.bat push' : 'Đã xoá địa chỉ', 'ok');
+    } catch (e) {
+      tunMsg.textContent = e.message;
+      tunMsg.style.color = 'var(--bad)';
+      toast('Lỗi', 'bad');
+    }
+  };
+
+  $('#tun-save', tun).addEventListener('click', () => saveTunnel(tunInput.value.trim()));
+  $('#tun-clear', tun).addEventListener('click', () => { tunInput.value = ''; saveTunnel(''); });
+
   const mnt = el('section', 'card');
   mnt.innerHTML = `
     <div class="card-h"><h3>Bảo trì</h3></div>

@@ -23,18 +23,20 @@ Hai phần độc lập: **tắt máy thầy thì học sinh vẫn học bình t
 
 ## Chạy
 
-```
-run.bat
-```
+**PowerShell không chạy tệp ở thư mục hiện tại nếu thiếu `.\`** — phải gõ `.\run.bat`,
+không phải `run.bat`. Hoặc nhấp đúp trong Explorer.
 
 | Lệnh | Việc |
 |---|---|
-| `run.bat` | mở web + bảng quản trị |
-| `run.bat push` | đẩy `docs/` lên GitHub |
-| `run.bat export` | xuất lại `docs/data/*.js` từ nguồn |
-| `run.bat check` | kiểm tra cú pháp + chạy test chấm điểm |
+| `.\run.bat` | mở web + bảng quản trị |
+| `.\run.bat push` | đẩy `docs/` lên GitHub |
+| `.\run.bat export` | xuất lại `docs/data/*.js` từ nguồn |
+| `.\run.bat check` | kiểm tra cú pháp + chạy bộ test |
 
-Cần **Node 22 trở lên**. Không cần `npm install`, không cần Rust, không cần database.
+Hoặc dùng `.\run.ps1` với cùng các lệnh con. Cần **Node 22 trở lên**; không cần
+`npm install`, không cần Rust, không cần database.
+
+Chi tiết triển khai, tunnel và an toàn: [CACH_CHAY.md](CACH_CHAY.md).
 
 ---
 
@@ -76,13 +78,13 @@ không thu thập IP.
 | Khu | Việc |
 |---|---|
 | **Tổng quan** | số câu, số đề, số từ, dung lượng tệp, tệp nào thiếu |
-| **Nội dung** | thông báo đầu trang, bật/tắt bảo trì + nội dung hiển thị |
+| **Nội dung** | địa chỉ tunnel, thông báo đầu trang, bật/tắt bảo trì |
 | **Dữ liệu** | xuất lại dữ liệu, xem cấu trúc thư mục |
 | **Góp ý** | đọc góp ý và báo lỗi, ảnh hiện thẳng kèm link mở lớn |
 | **Công cụ** | kiểm tra dữ liệu, kiểm tra giao diện, mở thư mục |
 
-Góp ý lưu ở `admin-data/feedback/`: mỗi báo cáo một tệp `.json`, ảnh đính kèm nằm cạnh với
-cùng tiền tố — chép cả cặp ra ngoài là gửi được cho người khác, không cần mở gì.
+**Bảng quản trị chỉ mở từ máy thầy.** Qua tunnel nó trả 404 — tunnel là địa chỉ công khai,
+và không ai khác được đọc góp ý hay đổi cấu hình.
 
 ---
 
@@ -90,12 +92,11 @@ cùng tiền tố — chép cả cặp ra ngoài là gửi được cho người
 
 | Tình huống | Học sinh thấy |
 |---|---|
-| Bình thường | web đầy đủ — kể cả khi máy thầy tắt |
+| Không có tunnel | web đầy đủ — học, làm đề, có điểm, có bảng vinh danh |
+| Có tunnel | thêm dải thông báo và nhận được góp ý |
 | Bảo trì bật trong admin | màn hình bảo trì với đúng nội dung thầy viết |
-| Góp ý không gửi được | nội dung lưu trên máy học sinh, có nút sao chép để gửi qua Zalo |
 
-Muốn web công khai hiện thông báo của mình thì phải **chủ động bật bảo trì**, và khi đó cần
-điền địa chỉ công khai của máy vào `docs/config.js`. Để trống thì web chạy hoàn toàn tĩnh.
+Tắt máy hay tắt tunnel **không** làm web hỏng, vì web không phụ thuộc máy.
 
 ---
 
@@ -103,7 +104,8 @@ Muốn web công khai hiện thông báo của mình thì phải **chủ động
 
 ```
 exam-server/
-├── run.bat              một lệnh chạy
+├── run.bat              một lệnh chạy (Windows)
+├── run.ps1              bản PowerShell, cùng lệnh con
 ├── server.js            phục vụ docs/ và admin/
 ├── admin-state.json     trạng thái admin, tự tạo
 ├── secrets.txt          khoá Gemini, không bắt buộc
@@ -116,7 +118,7 @@ exam-server/
 │   ├── data.js          nạp dữ liệu theo môn
 │   ├── feedback.js      góp ý + đính kèm
 │   ├── status.js        thông báo + bảo trì
-│   ├── config.js        địa chỉ server admin (để trống mặc định)
+│   ├── config.js        địa chỉ tunnel (admin ghi vào)
 │   └── data/
 │       ├── bank.js          1.095 câu luyện tập
 │       ├── exam-index.js    376 đề (metadata)
@@ -152,18 +154,15 @@ data/vocab.json   →  docs/data/vocab.js
 data/grammar.json →  docs/data/grammar.js
 ```
 
-Sửa ngân hàng câu hỏi rồi bấm **Xuất lại** trong admin (hoặc `run.bat export`). Không sửa
+Sửa ngân hàng câu hỏi rồi bấm **Xuất lại** trong admin (hoặc `.\run.bat export`). Không sửa
 tay `docs/data/`.
-
-Đề được chia theo môn vì môn Hoá nặng 4,2 MB; giữ cả bốn môn trong RAM là 7 MB vô ích nếu
-học sinh chỉ làm một môn.
 
 ---
 
 ## Kiểm thử
 
 ```
-run.bat check
+.\run.bat check
 ```
 
 | Bộ | Kiểm gì |
@@ -171,6 +170,7 @@ run.bat check
 | `test_core.py` | 20 ca chấm đáp án, điểm bài/đề, thưởng đăng nhập, phạt AI, ngưỡng 8,5, bảng vinh danh |
 | `test_shuffle.py` | đảo đáp án 1.600 lần, không lặp câu, không sửa ngân hàng gốc |
 | `test_feedback.py` | gửi góp ý, đính kèm ảnh, byte khớp sau base64, chặn `../` |
+| `test_tunnel_safety.py` | CORS đúng origin, admin bị chặn qua tunnel |
 
 Test đọc hàm thật từ `docs/core.js` và `docs/app.js` chứ không viết lại — bản viết lại chỉ
 chứng minh bản viết lại đúng.

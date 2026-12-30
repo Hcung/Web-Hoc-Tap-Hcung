@@ -101,6 +101,54 @@ function json(res, code, obj) {
   send(res, code, JSON.stringify(obj), 'application/json; charset=utf-8');
 }
 
+/* ─────────────────────────────────────────────── CORS
+
+   Web học tập nằm ở hcung.github.io, API nằm ở tunnel. Hai tên miền khác nhau, nên trình
+   duyệt chặn mọi request trừ khi máy chủ trả lời rõ. Không có phần này thì form góp ý và
+   dải thông báo im lặng thất bại — đúng những thứ cần chúng hoạt động nhất. */
+
+const DEFAULT_ORIGINS = [
+  'https://hcung.github.io',
+  'http://localhost:8787',
+  'http://127.0.0.1:8787',
+];
+
+/** Danh sách origin được phép: mặc định của web + biến môi trường nếu có. */
+const ALLOWED = (() => {
+  const extra = (process.env.EXAM_ALLOW_ORIGINS || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  return new Set([...DEFAULT_ORIGINS, ...extra]);
+})();
+
+function cors(req, res) {
+  const origin = req.headers.origin || '';
+  /* Chỉ trả về origin cụ thể khi nó nằm trong danh sách. Không dùng '*' vì cookie phiên
+     và yêu cầu có thân đều không hợp với wildcard. */
+  if (origin && ALLOWED.has(origin)) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
+    res.setHeader('Access-Control-Allow-Credentials', 'true');
+  }
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  res.setHeader('Access-Control-Max-Age', '86400');
+}
+
+/**
+ * Bảng quản trị chỉ mở từ máy này.
+ *
+ * cloudflared đổi Host thành tên miền tunnel, nên một request đi qua tunnel không thể giả
+ * làm localhost. Kiểm tra Host là cách phân biệt chắc chắn nhất mà không cần đọc IP.
+ */
+function isLocalRequest(req) {
+  if (process.env.EXAM_ADMIN_PUBLIC === '1') return true;
+  const host = String(req.headers.host || '').toLowerCase();
+  const name = host.split(':')[0];
+  return name === 'localhost' || name === '127.0.0.1' || name === '[::1]' || name === '::1';
+}
+
 /** Chặn đường dẫn thoát khỏi thư mục gốc. */
 function safeJoin(base, urlPath) {
   const clean = decodeURIComponent(urlPath).replace(/^\/+/, '').replace(/\\/g, '/');
@@ -216,6 +264,15 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://' + (req.headers.host || 'localhost'));
   const p = url.pathname;
 
+  cors(req, res);
+
+  /* Trình duyệt hỏi trước khi gửi POST khác tên miền. Trả lời xong là hết, không chạy
+     tiếp vào các nhánh bên dưới. */
+  if (req.method === 'OPTIONS') {
+    res.writeHead(204);
+    return res.end();
+  }
+
   /* ── nhận góp ý. Không cần đăng nhập: học sinh gửi ẩn danh ── */
   if (p === '/api/feedback' && req.method === 'POST') {
     const body = await readBody(req);
@@ -277,8 +334,9 @@ const server = http.createServer(async (req, res) => {
     return json(res, 200, { ok: true, id: base, saved: record.files.length });
   }
 
-  /* ── API cho bảng quản trị ── */
+  /* ── API cho bảng quản trị. Chỉ từ máy này: tunnel là địa chỉ công khai ── */
   if (p.startsWith('/api/admin/')) {
+    if (!isLocalRequest(req)) return send(res, 404, 'không có');
     const name = p.slice('/api/admin/'.length);
 
     if (name === 'stats' && req.method === 'GET') {
@@ -306,6 +364,47 @@ const server = http.createServer(async (req, res) => {
       const full = path.join(FEEDBACK_DIR, want);
       if (!full.startsWith(FEEDBACK_DIR)) return send(res, 400, 'đường dẫn không hợp lệ');
       return (await serveFile(res, full)) ? undefined : send(res, 404, 'không thấy tệp');
+    }
+
+    /* Địa chỉ tunnel, đọc/ghi thẳng vào docs/config.js — tệp duy nhất mà trang công khai
+       đọc để biết gọi API ở đâu. */
+    if (name === 'tunnel' && req.method === 'GET') {
+      let current = '';
+      try {
+        const raw = await fsp.readFile(path.join(DOCS, 'config.js'), 'utf8');
+        const m = raw.match(/HCUNG_ADMIN\s*=\s*['"]([^'"]*)['"]/);
+        if (m) current = m[1];
+      } catch { /* chưa có tệp */ }
+      return json(res, 200, { url: current });
+    }
+
+    if (name === 'tunnel' && req.method === 'POST') {
+      const body = await readBody(req);
+      const url = String(body.url || '').trim().replace(/\/+$/, '');
+
+      if (url && !/^https?:\/\/[A-Za-z0-9.-]+(:\d+)?$/.test(url)) {
+        return json(res, 400, { error: 'địa chỉ phải dạng https://ten-mien' });
+      }
+
+      const file = path.join(DOCS, 'config.js');
+      let raw = '';
+      try { raw = await fsp.readFile(file, 'utf8'); } catch { /* tạo mới bên dưới */ }
+
+      const line = `window.HCUNG_ADMIN = '${url}';`;
+      if (/window\.HCUNG_ADMIN\s*=\s*['"][^'"]*['"];/.test(raw)) {
+        raw = raw.replace(/window\.HCUNG_ADMIN\s*=\s*['"][^'"]*['"];/, line);
+      } else {
+        raw = (raw.trim() ? raw.trimEnd() + '\n' : '') + line + '\n';
+      }
+      await fsp.writeFile(file, raw, 'utf8');
+
+      return json(res, 200, {
+        ok: true,
+        url,
+        push: 'run.bat push',
+        note: url ? 'đã ghi vào docs/config.js — chạy run.bat push để đẩy lên GitHub'
+                  : 'đã xoá địa chỉ — web công khai chạy hoàn toàn tĩnh',
+      });
     }
 
     if (name === 'content' && req.method === 'GET') {
@@ -367,8 +466,13 @@ const server = http.createServer(async (req, res) => {
     return json(res, 404, { error: 'không có api này' });
   }
 
-  /* ── bảng quản trị ── */
+  /* ── bảng quản trị. Mở từ máy này, không mở qua tunnel ── */
   if (p === '/admin' || p.startsWith('/admin/')) {
+    if (!isLocalRequest(req)) {
+      /* Trả 404 chứ không 403: một địa chỉ công khai không nên xác nhận rằng ở đây có
+         một bảng quản trị. */
+      return send(res, 404, 'không có');
+    }
     const file = safeJoin(ADMIN, p.replace(/^\/admin\/?/, '') || 'index.html');
     if (file && await serveFile(res, file)) return;
     return send(res, 404, 'không thấy trang quản trị');
@@ -404,5 +508,12 @@ server.listen(PORT, HOST, () => {
   console.log('  ' + line);
   console.log('  Học sinh vào web qua GitHub Pages, không qua máy này.');
   console.log('  Tắt cửa sổ này chỉ tắt bảng quản trị.');
+  console.log('  ' + line);
+  if (process.env.EXAM_ADMIN_PUBLIC === '1') {
+    console.log('  ⚠  Chế độ công khai: /admin MỞ cho mọi người. Chỉ dùng khi thật cần.');
+  } else {
+    console.log('  /admin chỉ mở từ máy này. Qua tunnel sẽ trả 404.');
+  }
+  console.log('  Nhận góp ý qua tunnel: bật (POST /api/feedback).');
   console.log('  ' + line + '\n');
 });

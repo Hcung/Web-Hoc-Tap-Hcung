@@ -8,4 +8,4 @@
   ví dụ một tunnel. Khi đó điền vào dưới đây. Nếu địa chỉ đó chết, web vẫn chạy bình
   thường — chỉ mất phần thông báo.
 */
-window.HCUNG_ADMIN = '';
+window.HCUNG_ADMIN = 'https://frame-attend-fell-medical.trycloudflare.com';
