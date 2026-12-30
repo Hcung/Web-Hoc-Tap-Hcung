@@ -57,6 +57,26 @@ export async function serveFile(res, file) {
 /** Web học tập, phục vụ từ `docs/`. */
 export function createStaticStream({ docsDir }) {
   return async function handleStatic(req, res, pathname) {
+    /* Thư mục không có `/` cuối phải chuyển hướng trước khi phục vụ.
+
+       `index.html` nạp `<script src="app.js">` — đường dẫn tương đối. Trình duyệt phân giải
+       nó theo URL đang mở, nên `/admin` + `app.js` thành `/app.js`: tệp của trang khác, không
+       phải của trang này. Kết quả là một trang trắng trong khi HTTP vẫn 200 và HTML vẫn đủ
+       thẻ — lỗi không bài kiểm tra tĩnh nào bắt được. */
+    if (!pathname.endsWith("/") && !pathname.includes(".") && pathname !== "/") {
+      const target = safeJoin(docsDir, pathname);
+      try {
+        const s = await fsp.stat(target);
+        if (s.isDirectory()) {
+          res.writeHead(301, { Location: pathname + "/" });
+          res.end();
+          return;
+        }
+      } catch {
+        /* không phải thư mục: để đường dưới xử lý */
+      }
+    }
+
     const rel = pathname === "/" ? "index.html" : pathname;
     const file = safeJoin(docsDir, rel);
     if (file && (await serveFile(res, file))) return;
@@ -67,6 +87,15 @@ export function createStaticStream({ docsDir }) {
 /** Bảng quản trị, phục vụ từ `admin/`. */
 export function createAdminStaticStream({ adminDir }) {
   return async function handleAdminStatic(req, res, pathname) {
+    /* `/admin` -> `/admin/`. Cùng lý do với `createStaticStream`: `admin/index.html` nạp
+       `<script src="app.js">` tương đối, nên thiếu `/` cuối là trình duyệt tải `/app.js`
+       của trang khác và bảng quản trị thành màn hình trắng. */
+    if (pathname === "/admin") {
+      res.writeHead(301, { Location: "/admin/" });
+      res.end();
+      return;
+    }
+
     const rel = pathname.replace(/^\/admin\/?/, "") || "index.html";
     const file = safeJoin(adminDir, rel);
     if (file && (await serveFile(res, file))) return;
