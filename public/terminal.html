@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta name="robots" content="noindex, nofollow">
+<title>Hcung · Terminal</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><text y='26' font-size='26'>&#9636;</text></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<!-- ══ đăng nhập ══════════════════════════════════════════════ -->
+<div class="gate" id="login" hidden>
+  <div class="gate-grid" aria-hidden="true"></div>
+  <div class="gate-card">
+    <div class="gate-brand">
+      <span class="gate-mark">◆</span>
+      <span><b>HCUNG</b><i>TERMINAL</i></span>
+    </div>
+    <p class="gate-sub">Bảng điều khiển máy chủ khoá &amp; đăng nhập</p>
+
+    <label class="fld">
+      <span>ADMIN TOKEN</span>
+      <input id="login-token" type="password" autocomplete="current-password"
+             placeholder="••••••••••••••" autofocus spellcheck="false">
+    </label>
+    <button class="btn primary wide" id="login-go">KẾT NỐI</button>
+    <p class="gate-msg" id="login-msg" hidden></p>
+
+    <div class="gate-foot">
+      <span>mật khẩu in trong log lần chạy đầu</span>
+      <span>sai 10 lần → khoá 5 phút</span>
+    </div>
+  </div>
+</div>
+
+<!-- ══ terminal ═══════════════════════════════════════════════ -->
+<div class="term" id="app" hidden>
+
+  <!-- dải trên: thương hiệu, điều hướng, trạng thái sống -->
+  <header class="bar-top">
+    <span class="tb-brand"><i>◆</i> HCUNG<em>TERMINAL</em></span>
+
+    <nav class="tb-nav" role="tablist">
+      <button class="nav on" data-go="live">LIVE</button>
+      <button class="nav" data-go="people">NGƯỜI DÙNG</button>
+      <button class="nav" data-go="keys">KHOÁ</button>
+      <button class="nav" data-go="feedback">GÓP Ý</button>
+      <button class="nav" data-go="config">CẤU HÌNH</button>
+    </nav>
+
+    <div class="tb-right">
+      <span class="pulse" id="pulse"><i></i><b id="pulse-txt">đang kết nối</b></span>
+      <span class="clock" id="clock">--:--:--</span>
+      <button class="btn xs" id="refresh" title="Tải lại ngay">↻</button>
+      <button class="btn xs ghost" id="logout">THOÁT</button>
+    </div>
+  </header>
+
+  <!-- dải KPI: sáu ô, mỗi ô có sparkline -->
+  <section class="strip" id="strip"></section>
+
+  <!-- lưới chính: mỗi khung tự cuộn, trang không cuộn -->
+  <main class="grid" id="view"></main>
+
+  <!-- dải dưới: nhật ký chạy -->
+  <footer class="bar-foot">
+    <span class="tick" id="ticker">sẵn sàng</span>
+    <span class="sep">│</span>
+    <span id="foot-sessions">0 phiên</span>
+    <span class="sep">│</span>
+    <span id="foot-ai">0 cảnh báo AI</span>
+    <span class="sep">│</span>
+    <span id="foot-read">chưa đọc</span>
+    <span class="grow"></span>
+    <span id="foot-build">HCUNG v2 · Render</span>
+  </footer>
+</div>
+
+<div class="toasts" id="toasts" aria-live="polite"></div>
+
+<script src="app.js"></script>
+</body>
+</html>

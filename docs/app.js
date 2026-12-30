@@ -330,6 +330,13 @@ function renderSubject(root) {
   });
   root.appendChild(bar);
 
+  /* Khi đang làm một câu, màn hình chỉ còn câu đó. Các lựa chọn thuộc màn trước — để
+     chúng lại phía trên là thứ làm trang rối. */
+  if (State.question && State.question.subject === subj
+      && (Nav.stage === 'lesson' || Nav.stage === 'chapter')) {
+    return renderLessonFocus(root, subj, Nav.stage);
+  }
+
   /* nội dung của bước đang chọn */
   const box = el('div');
   root.appendChild(box);
@@ -337,6 +344,38 @@ function renderSubject(root) {
   if (!Nav.stage) return renderStagePicker(box);
   if (Nav.stage === 'lesson' || Nav.stage === 'chapter') return renderLessonStage(box, subj, Nav.stage);
   return renderExamStage(box, subj, Nav.stage);
+}
+
+/**
+ * Màn hình đang học: một câu, một thanh trên, một đường quay lại.
+ *
+ * Không có bốn bước, không có danh sách bài. Muốn chọn bài khác thì quay lại — một lần
+ * bấm, và nó đưa về đúng chỗ cũ.
+ */
+function renderLessonFocus(root, subj, stage) {
+  const me = State.question;
+
+  const head = el('div', 'focus-head');
+  const back = el('button', 'btn ghost sm', '← ' + (stage === 'lesson' ? 'Danh sách bài' : 'Danh sách chương'));
+  back.addEventListener('click', () => {
+    State.question = null;
+    paint(false);
+  });
+  head.appendChild(back);
+
+  const title = el('span', 'focus-title');
+  title.textContent = me.topic || sname(subj);
+  head.appendChild(title);
+
+  const next = el('button', 'btn sm', 'Câu khác');
+  next.addEventListener('click', () => openLesson(subj, me.topic));
+  head.appendChild(next);
+  root.appendChild(head);
+
+  const card = el('section', 'card');
+  card.id = 'q-card';
+  root.appendChild(card);
+  renderQuestion(card, me);
 }
 
 function renderStagePicker(box) {
@@ -374,13 +413,6 @@ function renderLessonStage(box, subj, stage) {
   card.appendChild(list);
   box.appendChild(card);
 
-  const q = el('section', 'card');
-  q.id = 'q-card';
-  q.style.marginTop = '14px';
-  box.appendChild(q);
-
-  if (State.question && State.question.subject === subj) renderQuestion(q, State.question);
-  else q.innerHTML = '<p class="tiny">Chọn một bài ở trên để bắt đầu.</p>';
 }
 
 function openLesson(subj, topic) {
@@ -392,9 +424,8 @@ function openLesson(subj, topic) {
   State.answered = false;
   State.started = Date.now();
 
-  const box = $('#q-card');
-  if (box) renderQuestion(box, q);
-  window.scrollTo({ top: 0, behavior: 'smooth' });
+  paint(false);
+  window.scrollTo({ top: 0, behavior: 'auto' });
 }
 
 function renderQuestion(card, q) {
@@ -410,6 +441,21 @@ function renderQuestion(card, q) {
   const stem = el('div', 'stem');
   stem.textContent = q.stem;
   card.appendChild(stem);
+
+  /* Hình của câu hỏi. Đặt trên các lựa chọn vì đề đọc theo thứ tự: đề → hình → đáp án.
+     `figure` là HTML đã dựng sẵn từ bộ sinh ngân hàng: <svg> nhúng thẳng, hoặc <img>
+     trỏ vào docs/fig/. */
+  if (q.figure) {
+    const fig = el('div', 'q-figure');
+    fig.innerHTML = q.figure;
+    card.appendChild(fig);
+    typeset(fig);
+  } else if (q.needsFigure) {
+    /* Câu nhắc tới hình nhưng ngân hàng không có hình cho nó. Nói thẳng thay vì để
+       người học đoán — một câu không nhìn thấy hình là câu không trả lời được. */
+    card.appendChild(el('p', 'tiny q-nofig',
+      'Câu này nhắc tới hình nhưng nguồn không kèm được hình.'));
+  }
 
   if (q.type === 'mcq') {
     const opts = el('div', 'opts');

@@ -1185,3 +1185,68 @@ p { margin: 0; }
   .track:hover::before { transform: scaleY(0); }
   .topic-row:hover { padding-left: 13px; background: var(--surface); }
 }
+
+/* ── hình của câu hỏi ──────────────────────────────────────── */
+
+.q-figure {
+  margin: 0 0 14px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background: var(--card);
+  display: grid;
+  place-items: center;
+  overflow-x: auto;
+  animation: fadeUp var(--dur-base) var(--ease-out-expo) both;
+}
+.q-figure svg,
+.q-figure img {
+  max-width: 100%;
+  height: auto;
+  display: block;
+}
+/* nền sáng cho hình vẽ đen — hình SVG của đề thường dùng nét đen trên nền trong suốt */
+.q-figure {
+  background: #f7f8fb;
+}
+@media (prefers-color-scheme: light) {
+  .q-figure { background: #f7f8fb; }
+}
+.q-nofig {
+  padding: 9px 11px;
+  margin-bottom: 12px;
+  border-left: 2px solid var(--warn);
+  background: color-mix(in oklab, var(--warn) 8%, transparent);
+  border-radius: var(--r-sm);
+  color: var(--txt-2);
+}
+
+/* ── màn hình đang học: chỉ một câu ─────────────────────────── */
+
+.focus-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 14px;
+  flex-wrap: wrap;
+  animation: fadeUp var(--dur-base) var(--ease-out-expo) both;
+}
+.focus-head .focus-title {
+  flex: 1;
+  min-width: 0;
+  font-size: 12.5px;
+  color: var(--txt-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.focus-head .btn:last-child { margin-left: auto; }
+
+/* trên điện thoại: nút quay lại và nút câu khác nằm hai đầu, tiêu đề xuống dưới */
+@media (max-width: 520px) {
+  .focus-head .focus-title {
+    order: 3;
+    flex-basis: 100%;
+    font-size: 11.5px;
+  }
+}

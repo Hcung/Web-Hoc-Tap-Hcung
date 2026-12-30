@@ -29,3 +29,7 @@ probe*
 Thumbs.db
 .DS_Store
 desktop.ini
+
+/docs/data/bank.json
+/public/terminal.html
+
