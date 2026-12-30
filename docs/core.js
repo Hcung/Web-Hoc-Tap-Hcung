@@ -53,6 +53,8 @@ const Progress = {
     this.data.best = this.data.best || {};
     this.data.board = this.data.board || {};
     this.data.sprints = this.data.sprints || [];
+    this.data.enDone = this.data.enDone || {};
+    this.data.enToday = this.data.enToday || { day: '', points: 0 };
     this.data.points = Number(this.data.points) || 0;
     this.data.lastLogin = this.data.lastLogin || '';
     return this.data;
@@ -69,6 +71,12 @@ const Progress = {
       board: {},     // môn -> điểm vinh danh
       sprints: [],
       lastLogin: '',
+      /* Tiếng Anh: câu nào đã được tính điểm (chống cộng trùng) và điểm đã nhận hôm nay
+         (chống cày). Hai khoá này phải có mặt trong `blank()` chứ không chỉ được tạo
+         lười ở chỗ dùng — nếu không, một tài khoản mới mở tab Tiếng Anh lần đầu sẽ
+         ghi thêm khoá vào dữ liệu đã lưu và lần đọc sau có hình dạng khác lần đầu. */
+      enDone: {},
+      enToday: { day: '', points: 0 },
     };
   },
 
@@ -286,6 +294,37 @@ const Grade = {
       .toLowerCase()
       .replace(/\.+$/, '')
       .trim();
+  },
+
+  /**
+   * So khớp ở mức CÂU — dùng cho câu viết lại (transform).
+   *
+   * ## Vì sao không dùng `check()`
+   *
+   * `check()` so chuỗi sau khi bỏ khoảng trắng và dấu chấm cuối. Với một câu dài, học sinh
+   * viết đúng từ nhưng đặt dấu phẩy ở chỗ khác — hoặc không đặt — là bị chấm sai. Với câu
+   * "If we plant more trees, the air will be cleaner." thì cách viết không dấu phẩy vẫn
+   * đúng ngữ pháp, nhưng `check()` từ chối. Đó là lỗi chấm, không phải lỗi học sinh.
+   *
+   * ## Quy tắc
+   *
+   *   - bỏ MỌI dấu câu hai bên (phẩy, chấm, chấm than, chấm hỏi, nháy, gạch nối)
+   *   - gộp khoảng trắng, viết thường
+   *
+   * Sau khi bỏ dấu, hai câu chỉ khớp khi **đúng từng từ và đúng thứ tự** — vẫn nghiêm, chỉ
+   * không phạt vì cách đặt dấu. Viết lại câu là bài về cấu trúc, không phải về dấu phẩy.
+   */
+  sentence(expected, given) {
+    const norm = (s) => String(s || '')
+      .toLowerCase()
+      .replace(/[’‘`´]/g, "'")
+      .replace(/[.,!?;:"“”()\[\]\-–—]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    const a = norm(given);
+    const b = norm(expected);
+    if (!a || !b) return false;
+    return a === b;
   },
 
   check(type, expected, given) {

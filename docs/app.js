@@ -1695,15 +1695,108 @@ function enQuiz(root) {
         if (kk === q.answer) n.classList.add('right');
         else if (kk === k) n.classList.add('wrong');
       });
-      const fb = el('div', 'feedback ' + (k === q.answer ? 'ok' : 'bad'));
-      fb.innerHTML = `<h4>${k === q.answer ? '✓ Đúng' : '✕ Sai — đáp án ' + esc(q.answer)}</h4>
-        <p>${esc(q.example)}</p>`;
+      const right = k === q.answer;
+      const fb = el('div', 'feedback ' + (right ? 'ok' : 'bad'));
+      fb.innerHTML = `<h4>${right ? '✓ Đúng' : '✕ Sai — đáp án ' + esc(q.answer)}</h4>`
+        + `<p class="tiny">${esc(q.word)} <b>${esc(q.meaning)}</b></p>`
+        + `<p>${esc(q.example)}</p>`;
       card.appendChild(fb);
+
+      /* Điểm chỉ khi đúng VÀ là lần đầu gặp từ này — xem `awardEnglish`. */
+      if (right) awardEnglish({ word: q.word }, 'vocab', fb);
+
+      const next = el('button', 'btn ghost', 'Từ khác');
+      next.style.marginTop = '10px';
+      next.addEventListener('click', () => {
+        enState.quiz = makeVocabQuiz(enState.quizLevel || '');
+        enState.picked = null;
+        paint(false);
+      });
+      fb.appendChild(next);
     });
     opts.appendChild(b);
   });
   card.appendChild(opts);
   root.appendChild(card);
+}
+
+/* ═══════════════════════════════════════════════════ điểm Tiếng Anh ══
+
+/**
+ * Điểm mastery cho một câu Tiếng Anh trả lời đúng.
+ *
+ * ## Vì sao phần Tiếng Anh cần hàm riêng
+ *
+ * Ba mục Từ vựng / Kiểm tra từ / Ngữ pháp trước đây không cộng điểm gì cả: học sinh làm
+ * 50 câu ngữ pháp vẫn đứng nguyên 0,00 trên bảng xếp hạng. Một mục học tập không được
+ * tính là một mục không ai học — đó là lý do nó bị bỏ qua.
+ *
+ * ## Vì sao KHÔNG dùng thang điểm 10 như đề thi
+ *
+ * Một câu trắc nghiệm không phải một đề. Nếu mỗi câu đúng cộng 0,1 (1/10 của thang đề),
+ * làm 10 câu là bằng làm trọn một đề — quá dễ để cày. Nhưng nếu cộng 0,01 thì không ai
+ * thấy mình tiến bộ, và mục này lại bị bỏ.
+ *
+ * Chọn **0,05 mỗi câu đúng**, có trần **2,00 điểm/ngày** cho cả ba mục Tiếng Anh. Con số
+ * đó tương đương 20 câu đúng — đủ để một buổi học thật có ý nghĩa, không đủ để leo bảng
+ * bằng cách bấm liên tục. Trần tính riêng cho Tiếng Anh để không ăn vào hạn mức 400 điểm
+ * của đề thi.
+ *
+ * ## Chống cày
+ *
+ * `id` của sự kiện gắn với **nội dung câu** (`g.id` cho ngữ pháp, từ cho từ vựng), không
+ * gắn với lượt làm. Gặp lại cùng một câu lần thứ hai không cộng điểm — máy chủ cũng chặn
+ * bằng khoá `(username, id)`, nên cả hai tầng đều độc lập chặn.
+ */
+const EN_POINT_PER_ANSWER = 0.05;
+const EN_DAILY_CAP = 2.0;
+
+function enPointKey(kind, id) {
+  return 'en_' + kind + ':' + String(id).slice(0, 48);
+}
+
+/**
+ * Cộng điểm cho một câu Tiếng Anh đúng. Trả số điểm đã cộng (0 nếu đã tính rồi).
+ *
+ * `kind` là 'grammar' hoặc 'vocab'; `id` là định danh nội dung của câu.
+ */
+function awardEnglish(item, kind, feedbackNode) {
+  const id = enPointKey(kind, item.id || item.word || item.point || 'unknown');
+  const p = Progress.load();
+  p.enDone = p.enDone || {};
+  p.enToday = p.enToday || { day: '', points: 0 };
+
+  const today = new Date().toISOString().slice(0, 10);
+  if (p.enToday.day !== today) {
+    p.enToday = { day: today, points: 0 };
+  }
+
+  if (p.enDone[id]) return 0;                    // câu này đã tính
+  if (p.enToday.points >= EN_DAILY_CAP) return 0; // chạm trần ngày
+
+  const gain = round2(Math.min(EN_POINT_PER_ANSWER, EN_DAILY_CAP - p.enToday.points));
+  p.enDone[id] = today;
+  p.enToday.points = round2(p.enToday.points + gain);
+  p.points = round2((Number(p.points) || 0) + gain);
+  Progress.save();
+
+  if (feedbackNode) {
+    const line = el('p', 'tiny');
+    line.style.cssText = 'color:var(--ok);margin-top:6px';
+    line.textContent = '+' + gain.toFixed(2) + ' điểm mastery · '
+      + round2(EN_DAILY_CAP - p.enToday.points).toFixed(2) + '/2.00 còn lại hôm nay';
+    feedbackNode.appendChild(line);
+  }
+
+  ServerSync.push({
+    id,
+    kind: 'english_' + kind,
+    subject: 'anh',
+    value: gain,
+  });
+
+  paintPoints(feedbackNode);
+  return gain;
 }
 
 function makeVocabQuiz(level) {
@@ -1737,7 +1830,7 @@ function makeVocabQuiz(level) {
   });
 
   return { word: head.word, ipa: head.ipa, pos: head.pos, topic: head.topic,
-    level: head.level, options, answer, example: head.example };
+    level: head.level, options, answer, example: head.example, meaning: head.meaning };
 }
 
 function enGrammar(root) {
@@ -1745,7 +1838,7 @@ function enGrammar(root) {
   root.appendChild(el('div', 'pick-head', 'Nhóm ngữ pháp'));
   const row = el('div', 'pick-row');
 
-  const all = Data.grammar();
+  const all = Data.grammar().filter(grammarUsable);
   const cnt = {};
   all.forEach((g) => { cnt[g.group] = (cnt[g.group] || 0) + 1; });
   const groups = [...new Set(all.map((g) => g.group))].sort();
@@ -1791,10 +1884,22 @@ function enGrammar(root) {
   stem.textContent = g.stem;
   card.appendChild(stem);
 
-  const reveal = () => {
-    const fb = el('div', 'feedback ok');
-    fb.innerHTML = `<h4>Đáp án: ${esc(g.answer)}</h4><p>${esc(g.explain)}</p>`;
+  /*
+   * Hiện đáp án + giải thích. `wasRight` quyết định màu và câu dẫn:
+   *   true   đúng  — không nhắc lại đáp án, chỉ khen
+   *   false  sai   — nêu đáp án đúng để học sinh sửa ngay
+   *   null   bỏ qua — chỉ hiện đáp án
+   */
+  const reveal = (wasRight) => {
+    const fb = el('div', 'feedback ' + (wasRight === false ? 'bad' : 'ok'));
+    const head = wasRight === true ? '✓ Chính xác'
+      : wasRight === false ? '✕ Chưa đúng — đáp án: ' + esc(g.answer)
+      : 'Đáp án: ' + esc(g.answer);
+    fb.innerHTML = `<h4>${head}</h4>` +
+      (wasRight === true && g.cue ? `<p class="tiny">Từ gợi ý: <b>${esc(g.cue)}</b></p>` : '') +
+      `<p>${esc(g.explain)}</p>`;
     card.appendChild(fb);
+    return fb;
   };
 
   const choices = g.shell === 'mcq' ? g.options : g.shell === 'error' ? g.parts : null;
@@ -1814,25 +1919,123 @@ function enGrammar(root) {
           if (kk === g.answer) n.classList.add('right');
           else if (kk === k) n.classList.add('wrong');
         });
-        reveal();
+        const ok = String(k).toUpperCase() === String(g.answer).toUpperCase();
+        const fb = reveal(ok);
+        typeset(fb);
+        if (ok) awardEnglish(g, 'grammar', fb);
       });
       opts.appendChild(b);
     });
     card.appendChild(opts);
   } else {
+    /*
+     * gap / transform: học sinh phải GÕ câu trả lời.
+     *
+     * Trước đây hai loại này chỉ có nút "Xem đáp án": bấm là thấy đáp án, không gõ gì,
+     * không được chấm, không được điểm. Đó là thẻ flashcard, không phải bài tập — và nó
+     * chiếm 403/806 câu ngữ pháp.
+     *
+     * Chấm bằng `Grade.check('short_answer', …)`: cùng bộ so khớp của đề thi (bỏ khoảng
+     * trắng thừa, không phân biệt hoa thường, chịu sai số số học). Một chỗ sửa quy tắc
+     * là mọi nơi cùng đúng.
+     */
     if (g.cue) card.appendChild(el('p', 'tiny', `Từ gợi ý: <b>${esc(g.cue)}</b>`));
+
+    const inp = el('input', 'short-in');
+    inp.type = 'text';
+    inp.inputMode = 'text';
+    inp.placeholder = g.shell === 'transform' ? 'Viết lại câu…' : 'Điền vào chỗ trống…';
+    inp.autocomplete = 'off';
+    inp.spellcheck = false;
+    inp.setAttribute('aria-label', 'Câu trả lời');
+    card.appendChild(inp);
+
     const act = el('div', 'q-actions');
-    const show = el('button', 'btn primary', 'Xem đáp án');
-    show.addEventListener('click', () => { show.disabled = true; reveal(); });
-    act.appendChild(show);
+    const submit = el('button', 'btn primary', 'Trả lời');
+    const revealBtn = el('button', 'btn ghost', 'Xem đáp án');
+    const nextBtn = el('button', 'btn ghost', 'Câu mới');
+    nextBtn.hidden = true;
+
+    let answered = false;
+
+    const finish = () => {
+      answered = true;
+      inp.disabled = true;
+      submit.disabled = true;
+      revealBtn.disabled = true;
+      nextBtn.hidden = false;
+    };
+
+    submit.addEventListener('click', () => {
+      if (answered) return;
+      const given = inp.value.trim();
+      if (!given) { toast('Chưa nhập câu trả lời', 'bad'); inp.focus(); return; }
+      finish();
+      /* Câu viết lại chấm ở mức CÂU (`Grade.sentence`): đúng từ và đúng thứ tự, không phạt
+         vì cách đặt dấu phẩy. Câu điền chỗ trống chấm bằng `check` — ở đó dấu câu không
+         bao giờ có nghĩa. */
+      const ok = g.shell === 'transform'
+        ? Grade.sentence(g.answer, given)
+        : Grade.check('short_answer', g.answer, given);
+      const fb = reveal(ok);
+      typeset(fb);
+      if (ok) awardEnglish(g, 'grammar', fb);
+    });
+
+    inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') submit.click(); });
+
+    /* Bỏ cuộc vẫn xem được đáp án nhưng KHÔNG được điểm — nếu không, đây là đường tắt
+       lấy điểm mà không làm gì. */
+    revealBtn.addEventListener('click', () => {
+      if (answered) return;
+      finish();
+      reveal(false);
+    });
+
+    nextBtn.addEventListener('click', () => {
+      enState.gram = pickGrammar(enState.gramGroup || '');
+      paint(false);
+    });
+
+    act.appendChild(submit);
+    act.appendChild(revealBtn);
+    act.appendChild(nextBtn);
     card.appendChild(act);
+
+    setTimeout(() => inp.focus(), 60);
   }
 
   root.appendChild(card);
 }
 
+/**
+ * Câu ngữ pháp có nội dung dùng được không.
+ *
+ * Dữ liệu sinh tự động có vài dòng mà mọi trường đều là `"..."` — không đề bài, không
+ * lựa chọn, không giải thích. Hiện chúng ra nghĩa là học sinh nhìn thấy một thẻ trống có
+ * bốn nút cũng trống, bấm vào thì báo đúng mà chẳng học được gì. Kiểm tra ở đây rẻ hơn
+ * sửa dữ liệu, và tự chặn cả những dòng hỏng sinh ra sau này.
+ */
+function grammarUsable(g) {
+  if (!g) return false;
+  const stem = String(g.stem || '').trim();
+  if (stem.length < 12) return false;
+  if (/^\.{3}(\s*\[A\].*)?$/.test(stem)) return false;
+  const blank = (s) => String(s || '').trim().replace(/\.{3}/g, '').trim() === '';
+  if (g.shell === 'mcq') {
+    const vals = Object.values(g.options || {});
+    if (vals.length < 2 || vals.some(blank)) return false;
+  }
+  if (g.shell === 'error') {
+    const vals = Object.values(g.parts || {});
+    if (vals.length < 2 || vals.some(blank)) return false;
+  }
+  if (blank(g.answer)) return false;
+  return true;
+}
+
 function pickGrammar(group) {
-  const all = Data.grammar();
+  const all = Data.grammar().filter(grammarUsable);
   const pool = group ? all.filter((g) => g.group === group) : all;
   const p = pool.length ? pool : all;
   return p[Math.floor(Math.random() * p.length)];

@@ -1,0 +1,307 @@
+{
+  "at": "2026-12-30T09:02:37.173Z",
+  "before": 1969,
+  "after": 1894,
+  "removed": [
+    {
+      "word": "itself",
+      "why": "từ chức năng"
+    },
+    {
+      "word": "myself",
+      "why": "từ chức năng"
+    },
+    {
+      "word": "themselves",
+      "why": "từ chức năng"
+    },
+    {
+      "word": "whose",
+      "why": "từ chức năng"
+    },
+    {
+      "word": "once",
+      "why": "từ chức năng"
+    },
+    {
+      "word": "nothing",
+      "why": "từ chức năng"
+    },
+    {
+      "word": "ones",
+      "why": "từ chức năng"
+    },
+    {
+      "word": "anything",
+      "why": "từ chức năng"
+    },
+    {
+      "word": "everything",
+      "why": "từ chức năng"
+    },
+    {
+      "word": "further",
+      "why": "từ chức năng"
+    },
+    {
+      "word": "guys",
+      "why": "từ chức năng"
+    },
+    {
+      "word": "himself",
+      "why": "từ chức năng"
+    },
+    {
+      "word": "yourself",
+      "why": "từ chức năng"
+    },
+    {
+      "word": "herself",
+      "why": "từ chức năng"
+    },
+    {
+      "word": "whom",
+      "why": "từ chức năng"
+    },
+    {
+      "word": "everybody",
+      "why": "từ chức năng"
+    },
+    {
+      "word": "nobody",
+      "why": "từ chức năng"
+    },
+    {
+      "word": "somebody",
+      "why": "từ chức năng"
+    },
+    {
+      "word": "gigi",
+      "why": "tên riêng"
+    },
+    {
+      "word": "based",
+      "why": "dạng chia của base"
+    },
+    {
+      "word": "events",
+      "why": "dạng chia của event"
+    },
+    {
+      "word": "released",
+      "why": "dạng chia của release"
+    },
+    {
+      "word": "considered",
+      "why": "dạng chia của consider"
+    },
+    {
+      "word": "hours",
+      "why": "dạng chia của hour"
+    },
+    {
+      "word": "results",
+      "why": "dạng chia của result"
+    },
+    {
+      "word": "started",
+      "why": "dạng chia của start"
+    },
+    {
+      "word": "happened",
+      "why": "dạng chia của happen"
+    },
+    {
+      "word": "including",
+      "why": "dạng chia của include"
+    },
+    {
+      "word": "missing",
+      "why": "dạng chia của miss"
+    },
+    {
+      "word": "united",
+      "why": "dạng chia của unit"
+    },
+    {
+      "word": "amazing",
+      "why": "dạng chia của amaze"
+    },
+    {
+      "word": "means",
+      "why": "dạng chia của mean"
+    },
+    {
+      "word": "decided",
+      "why": "dạng chia của decide"
+    },
+    {
+      "word": "members",
+      "why": "dạng chia của member"
+    },
+    {
+      "word": "products",
+      "why": "dạng chia của product"
+    },
+    {
+      "word": "remains",
+      "why": "dạng chia của remain"
+    },
+    {
+      "word": "shooting",
+      "why": "dạng chia của shoot"
+    },
+    {
+      "word": "activities",
+      "why": "dạng chia của activity"
+    },
+    {
+      "word": "agreed",
+      "why": "dạng chia của agree"
+    },
+    {
+      "word": "dropped",
+      "why": "dạng chia của drop"
+    },
+    {
+      "word": "passed",
+      "why": "dạng chia của pass"
+    },
+    {
+      "word": "wearing",
+      "why": "dạng chia của wear"
+    },
+    {
+      "word": "efforts",
+      "why": "dạng chia của effort"
+    },
+    {
+      "word": "benefits",
+      "why": "dạng chia của benefit"
+    },
+    {
+      "word": "carried",
+      "why": "dạng chia của carrie"
+    },
+    {
+      "word": "nations",
+      "why": "dạng chia của nation"
+    },
+    {
+      "word": "units",
+      "why": "dạng chia của unit"
+    },
+    {
+      "word": "losing",
+      "why": "dạng chia của lose"
+    },
+    {
+      "word": "planning",
+      "why": "dạng chia của plan"
+    },
+    {
+      "word": "stopped",
+      "why": "dạng chia của stop"
+    },
+    {
+      "word": "conditions",
+      "why": "dạng chia của condition"
+    },
+    {
+      "word": "existing",
+      "why": "dạng chia của exist"
+    },
+    {
+      "word": "operations",
+      "why": "dạng chia của operation"
+    },
+    {
+      "word": "produced",
+      "why": "dạng chia của produce"
+    },
+    {
+      "word": "coins",
+      "why": "dạng chia của coin"
+    },
+    {
+      "word": "gathering",
+      "why": "dạng chia của gather"
+    },
+    {
+      "word": "evans",
+      "why": "dạng chia của evan"
+    },
+    {
+      "word": "highlights",
+      "why": "dạng chia của highlight"
+    },
+    {
+      "word": "spotted",
+      "why": "dạng chia của spot"
+    },
+    {
+      "word": "suggestions",
+      "why": "dạng chia của suggestion"
+    },
+    {
+      "word": "dated",
+      "why": "dạng chia của date"
+    },
+    {
+      "word": "hated",
+      "why": "dạng chia của hate"
+    },
+    {
+      "word": "negotiations",
+      "why": "dạng chia của negotiation"
+    },
+    {
+      "word": "ruling",
+      "why": "dạng chia của rule"
+    },
+    {
+      "word": "sized",
+      "why": "dạng chia của size"
+    },
+    {
+      "word": "graphics",
+      "why": "dạng chia của graphic"
+    },
+    {
+      "word": "transactions",
+      "why": "dạng chia của transaction"
+    },
+    {
+      "word": "hoped",
+      "why": "dạng chia của hope"
+    },
+    {
+      "word": "stopping",
+      "why": "dạng chia của stop"
+    },
+    {
+      "word": "chopped",
+      "why": "dạng chia của chop"
+    },
+    {
+      "word": "factions",
+      "why": "dạng chia của faction"
+    },
+    {
+      "word": "rendering",
+      "why": "dạng chia của render"
+    },
+    {
+      "word": "vendors",
+      "why": "dạng chia của vendor"
+    },
+    {
+      "word": "deepening",
+      "why": "dạng chia của deepen"
+    },
+    {
+      "word": "exaggerating",
+      "why": "dạng chia của exaggerate"
+    }
+  ]
+}
