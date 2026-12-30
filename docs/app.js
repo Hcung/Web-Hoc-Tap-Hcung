@@ -1579,7 +1579,7 @@ function enVocab(root) {
   topics.forEach((x) => {
     const n = tCount[x] || 0;
     const b = el('button', 'pick pick-sm' + (enState.topic === x ? ' on' : '') + (n === 0 ? ' dead' : ''));
-    b.innerHTML = `${esc(x)}<span>${n}</span>`;
+    b.innerHTML = `${esc(enLabel(x))}<span>${n}</span>`;
     b.disabled = n === 0;
     b.addEventListener('click', () => { enState.topic = x; enState.page = 0; paint(false); });
     tpRow.appendChild(b);
@@ -1611,7 +1611,7 @@ function enVocab(root) {
     const c = el('div', 'vocab');
     c.innerHTML = `
       <div class="vocab-top"><b>${esc(w.word)}</b><span class="badge">${esc(w.level)}</span></div>
-      <div class="vocab-ipa">${esc(w.ipa)} <span class="tiny">${esc(w.pos)}</span></div>
+      <div class="vocab-ipa">${esc(w.ipa)} <span class="tiny">${esc(enLabel(w.pos))}</span></div>
       <div class="vocab-mean">${esc(w.meaning)}</div>
       ${w.collocations?.length
         ? `<div class="vocab-coll">${w.collocations.map((x) => `<span>${esc(x)}</span>`).join('')}</div>` : ''}
@@ -1675,7 +1675,8 @@ function enQuiz(root) {
   const card = el('section', 'card');
   card.innerHTML = `
     <div class="q-top"><span class="badge acc">${esc(q.level)}</span>
-      <span class="badge">${esc(q.topic)}</span><span class="badge">${esc(q.pos)}</span></div>
+      <span class="badge">${esc(enLabel(q.topic))}</span>
+      <span class="badge">${esc(enLabel(q.pos))}</span></div>
     <div class="stem quiz-word">${esc(q.word)}</div>
     <p class="tiny quiz-ipa">${esc(q.ipa)}</p>`;
 
@@ -1748,6 +1749,74 @@ function enQuiz(root) {
  * gắn với lượt làm. Gặp lại cùng một câu lần thứ hai không cộng điểm — máy chủ cũng chặn
  * bằng khoá `(username, id)`, nên cả hai tầng đều độc lập chặn.
  */
+/* ════════════════════════════════════════════════ nhãn tiếng Việt ══
+
+/**
+ * Dịch khoá kỹ thuật sang tiếng Việt trước khi hiện cho người học.
+ *
+ * ## Vì sao
+ *
+ * Dữ liệu dùng khoá tiếng Anh (`clause`, `gap`, `nonfinite`) vì đó là cách nhóm chúng
+ * trong tệp nguồn. Nhưng học sinh lớp 12 đọc một hàng chip `clause · compare · condition ·
+ * modal · nonfinite · special · speech · tense · voice · word` thì không biết mình đang
+ * chọn gì — các em phải đoán qua tiếng Anh, trong khi mục đích của trang là học tiếng Anh
+ * chứ không phải đọc tên biến.
+ *
+ * `gap` tệ hơn: đó là tên **shell** trong mã nguồn, không phải một phạm trù ngữ pháp. Hiện
+ * nguyên chữ `gap` lên badge là để lộ chi tiết cài đặt cho người dùng.
+ *
+ * ## Quy tắc
+ *
+ * Có nhãn thì dùng nhãn; không có thì giữ nguyên khoá. Giữ nguyên là lựa chọn có chủ đích:
+ * một khoá mới thêm sau này sẽ hiện ra như chính nó, thay vì biến mất hoặc hiện `undefined`.
+ */
+const EN_LABEL = {
+  /* nhóm ngữ pháp */
+  clause: 'mệnh đề',
+  compare: 'so sánh',
+  condition: 'câu điều kiện',
+  modal: 'động từ khuyết thiếu',
+  nonfinite: 'động từ không chia',
+  special: 'cấu trúc đặc biệt',
+  speech: 'câu tường thuật',
+  tense: 'thì',
+  voice: 'câu bị động',
+  word: 'từ loại',
+
+  /* dạng bài */
+  gap: 'điền khống',
+  mcq: 'trắc nghiệm',
+  error: 'tìm lỗi sai',
+  transform: 'viết lại câu',
+
+  /* chủ đề từ vựng */
+  culture: 'văn hoá',
+  education: 'giáo dục',
+  environment: 'môi trường',
+  health: 'sức khoẻ',
+  science: 'khoa học',
+  society: 'xã hội',
+  sports: 'thể thao',
+  technology: 'công nghệ',
+  travel: 'du lịch',
+  work: 'công việc',
+
+  /* từ loại */
+  n: 'danh từ',
+  v: 'động từ',
+  adj: 'tính từ',
+  adv: 'trạng từ',
+  prep: 'giới từ',
+  pron: 'đại từ',
+};
+
+/** Nhãn hiển thị cho một khoá; không có trong bảng thì trả lại chính khoá. */
+function enLabel(key) {
+  const k = String(key || '').trim();
+  if (!k) return '';
+  return EN_LABEL[k.toLowerCase()] || k;
+}
+
 const EN_POINT_PER_ANSWER = 0.05;
 const EN_DAILY_CAP = 2.0;
 
@@ -1856,7 +1925,7 @@ function enGrammar(root) {
 
   groups.forEach((g) => {
     const b = el('button', 'pick pick-sm' + (cur === g ? ' on' : ''));
-    b.innerHTML = `${esc(g)}<span>${cnt[g] || 0}</span>`;
+    b.innerHTML = `${esc(enLabel(g))}<span>${cnt[g] || 0}</span>`;
     b.addEventListener('click', () => {
       enState.gramGroup = g;
       enState.gram = null;
@@ -1879,7 +1948,8 @@ function enGrammar(root) {
   const card = el('section', 'card');
   card.innerHTML = `
     <div class="q-top"><span class="badge acc">${esc(g.point)}</span>
-      <span class="badge">${esc(g.group)}</span><span class="badge">${esc(g.shell)}</span></div>`;
+      <span class="badge">${esc(enLabel(g.group))}</span>
+      <span class="badge">${esc(enLabel(g.shell))}</span></div>`;
   const stem = el('div', 'stem');
   stem.textContent = g.stem;
   card.appendChild(stem);
