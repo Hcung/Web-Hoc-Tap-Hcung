@@ -3312,7 +3312,8 @@ body.printing-a4 .a4-sheet { box-shadow: none; }
 /* Đang làm đề: thanh trên bỏ hàng tab, chỉ giữ thương hiệu + điểm.
    Chỉ trên điện thoại — giao diện PC đã ổn và không nên đổi. */
 @media (max-width: 768px) {
-  body.exam-mode { --hdr: 52px; }
+  /* `--hdr` khong con dung duoc o day: thanh tren da `static` nen khong ai doc bien
+     do de dat offset nua. Giu lai chi lam nguoi doc sau tuong no con tac dung. */
   body.exam-mode .tabs { display: none; }
   body.exam-mode .topbar-inner { height: var(--hdr); }
   body.exam-mode .main { padding-block: 0.75rem 1rem; }
@@ -3351,4 +3352,60 @@ body.printing-a4 .a4-sheet { box-shadow: none; }
 }
 .fig-table tbody tr:nth-child(even) td {
   background: color-mix(in oklab, var(--card) 94%, var(--txt) 3%);
+}
+
+/* ── exam-server mobile: mot dai dinh duy nhat ── */
+/*
+ * Học từ vatly12-quiz: trên điện thoại, header và toolbar của nó đều `position: static`
+ * — cuộn xuống là trôi đi, không chiếm chỗ suốt bài. Bản này trước đây ghim thanh trên
+ * (53px) cộng thanh nộp (57px), nên lúc nào cũng mất 110px. Giờ thanh trên trôi đi,
+ * chỉ còn đúng MỘT dải dính ở đáy.
+ */
+@media (max-width: 768px) {
+  /* Thanh trên cuộn đi cùng nội dung. Đổi tab thì dùng tab trong trang chủ, không cần
+     thanh này bám mãi. */
+  .topbar {
+    position: static;
+  }
+
+  /* Thanh nộp vẫn dính: đây là dải duy nhất, và nó phải luôn bấm được. */
+  .paper-submit {
+    position: sticky;
+    bottom: 0;
+  }
+
+  /* Chừa chỗ cho dải dính để câu cuối không bị nó che. */
+  .main {
+    padding-bottom: calc(72px + var(--sab));
+  }
+}
+
+/* ── thanh nộp: khong cho xuong dong ── */
+@media (max-width: 768px) {
+  /* Một hàng, luôn luôn. Xuống dòng là thanh này cao gấp đôi. */
+  .paper-submit {
+    flex-wrap: nowrap;
+    justify-content: flex-end;
+  }
+  .paper-submit .submit-count { flex-shrink: 0; }
+  .paper-submit .btn { flex-shrink: 0; }
+}
+
+/* Máy hẹp (iPhone SE, Galaxy S9+ — 320px): bỏ nút Quay lại, giữ bộ đếm và Nộp. */
+@media (max-width: 380px) {
+  .paper-submit .btn.ghost { display: none; }
+  .paper-submit .btn { padding: 0 14px; }
+}
+
+/* ── dai dinh: vung trong khong an cu chi ── */
+/*
+ * Thanh nop nam sat day man hinh, dung cho ngon cai quet qua. Mot cu giat de cuon bai
+ * bat dau tu vung trong cua thanh nay se vo tinh bam "Nop bai" — hanh dong khong hoan
+ * tac duoc. Cho thanh nay xuyen qua cu chi, chi cac nut con nhan cu chi that.
+ */
+@media (max-width: 768px) {
+  .paper-submit { pointer-events: none; }
+  .paper-submit > * { pointer-events: auto; }
+  /* Vung dem hai ben nut van cuon duoc, nen khong co cam giac "chet". */
+  .paper-submit .btn { min-height: 44px; }
 }
