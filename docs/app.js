@@ -440,8 +440,18 @@ function renderLessonStage(box, subj, stage) {
   }
 
   const card = el('section', 'card');
+  const wrongN = Progress.wrongCount();
   card.innerHTML = `<div class="card-h"><h3>${stage === 'lesson' ? 'Bài' : 'Chương'} · ${topics.length}</h3>
-    <span class="spacer"></span><span class="tiny">bấm một dòng để làm câu hỏi của bài đó</span></div>`;
+    <span class="spacer"></span>
+    ${wrongN ? `<button class="btn sm" id="wrong-btn">Câu sai (${wrongN})</button>` : ''}
+    <span class="tiny">bấm một dòng để làm câu hỏi của bài đó</span></div>`;
+
+  /* Nút "Câu sai": gom mọi câu đã làm sai trong môn này, làm lại từ đầu. Đây là thứ
+     bản lưu trữ có mà bản này thiếu — học sinh không tự nhớ mình yếu chỗ nào. */
+  const wrongBtn = card.querySelector('#wrong-btn');
+  if (wrongBtn) {
+    wrongBtn.addEventListener('click', () => openWrongReview(subj));
+  }
 
   const list = el('div', 'topic-list');
   topics.forEach((t, i) => {
@@ -457,6 +467,38 @@ function renderLessonStage(box, subj, stage) {
   card.appendChild(list);
   box.appendChild(card);
 
+}
+
+/**
+ * Ôn câu sai của một môn: lấy câu sai trong sổ, làm lại từng câu.
+ *
+ * Không mở đề mới. Mục đích là gặp lại đúng câu đã sai, vì đó là chỗ kiến thức còn hụt —
+ * làm đề mới chỉ lướt qua chỗ yếu chứ không bắt nó đứng lại. Câu làm đúng sẽ tự gỡ khỏi sổ.
+ */
+function openWrongReview(subj) {
+  const list = Progress.wrongList().filter((w) => w.subject === subj);
+  if (!list.length) {
+    toast('Chưa có câu sai nào ở môn này', 'ok');
+    return;
+  }
+
+  /* Lấy lại câu thật từ ngân hàng theo id; bỏ những id không còn trong ngân hàng
+     (đề đã sửa, câu đã xoá). */
+  const bank = Data.bank();
+  const byId = new Map(bank.map((q) => [q.id, q]));
+  const pool = list.map((w) => byId.get(w.id)).filter(Boolean);
+  if (!pool.length) {
+    toast('Câu sai đã cũ, ngân hàng không còn câu đó', 'bad');
+    return;
+  }
+
+  const q = pool[0];
+  State.question = q;
+  State.answered = false;
+  State.started = Date.now();
+  State.wrongMode = true;
+  paint(false);
+  window.scrollTo({ top: 0, behavior: 'auto' });
 }
 
 function openLesson(subj, topic) {
@@ -617,6 +659,10 @@ function answer(given) {
   typeset(fb);
 
   const got = Progress.finishLesson(q.subject, q.topic, ok);
+  /* Sổ câu sai: ghi khi sai, gỡ khi đã làm đúng lại. Không ghi gì cho câu làm đúng
+     ngay lần đầu — sổ chỉ để dành cho câu còn yếu. */
+  if (ok) Progress.clearWrong(q.id, q.subject, q.topic);
+  else Progress.markWrong(q, q.subject, q.topic);
   if (got > 0) {
     toast('+' + got.toFixed(2) + ' điểm mastery · xong bài', 'ok');
     /* Đẩy lên máy chủ với id ổn định: cùng một bài luôn sinh cùng một id, nên gửi lại sau
@@ -630,6 +676,44 @@ function answer(given) {
   }
 
   const act = el('div', 'q-actions');
+  /* Đang ôn câu sai: nút kế tiếp phải lấy câu sai tiếp theo, không nhảy sang câu mới
+     cùng bài — nếu không thì bấm "Câu khác" là thoát khỏi chế độ ôn mà không biết. */
+  if (State.wrongMode) {
+    const more = Progress.wrongList().filter((w) => w.subject === q.subject && w.id !== q.id);
+    const nextWrong = el('button', 'btn primary',
+      more.length ? `Câu sai tiếp (${more.length})` : 'Xong câu sai');
+    nextWrong.addEventListener('click', () => {
+      if (!more.length) {
+        State.wrongMode = false;
+        State.question = null;
+        toast('Đã làm hết câu sai của môn này', 'ok');
+        paint(false);
+        return;
+      }
+      const bank = Data.bank();
+      const byId = new Map(bank.map((x) => [x.id, x]));
+      const nextQ = more.map((w) => byId.get(w.id)).find(Boolean);
+      if (!nextQ) { State.wrongMode = false; State.question = null; paint(false); return; }
+      State.question = nextQ;
+      State.answered = false;
+      State.started = Date.now();
+      paint(false);
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    });
+    act.appendChild(nextWrong);
+
+    const back = el('button', 'btn ghost', 'Thoát ôn câu sai');
+    back.addEventListener('click', () => {
+      State.wrongMode = false;
+      State.question = null;
+      paint(false);
+    });
+    act.appendChild(back);
+    card.appendChild(act);
+    paintPoints(fb);
+    return;
+  }
+
   const next = el('button', 'btn primary', 'Câu khác cùng bài');
   next.addEventListener('click', () => openLesson(q.subject, q.topic));
   const other = el('button', 'btn ghost', 'Bài khác');

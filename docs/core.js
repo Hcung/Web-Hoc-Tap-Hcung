@@ -153,6 +153,72 @@ const Progress = {
     return gain;
   },
 
+  /* ───────────────────────────────────────── sổ câu làm sai */
+
+  /**
+   * Ghi một câu làm sai vào sổ.
+   *
+   * Khoá theo `subject|topic`, không theo đề: cùng chủ đề có nhiều đề, câu sai ở đề nào
+   * cũng là câu sai của chủ đề đó. `tries` đếm số lần sai để câu sai nhiều lần nổi lên
+   * đầu danh sách ôn.
+   */
+  markWrong(question, subject, topic) {
+    if (!question || !question.id) return;
+    const p = this.load();
+    if (!p.wrong || typeof p.wrong !== 'object') p.wrong = {};
+
+    const key = (subject || '') + '|' + (topic || '');
+    const list = Array.isArray(p.wrong[key]) ? p.wrong[key] : [];
+    const found = list.find((x) => x.id === question.id);
+    if (found) {
+      found.tries = (Number(found.tries) || 1) + 1;
+      found.at = Date.now();
+    } else {
+      list.push({
+        id: question.id,
+        at: Date.now(),
+        tries: 1,
+        stem: String(question.stem || '').slice(0, 160),
+      });
+    }
+    p.wrong[key] = list;
+    this.save();
+  },
+
+  /** Làm đúng lại một câu đã nằm trong sổ thì gỡ ra — sổ chỉ giữ câu còn yếu. */
+  clearWrong(questionId, subject, topic) {
+    if (!questionId) return;
+    const p = this.load();
+    const key = (subject || '') + '|' + (topic || '');
+    const list = p.wrong && p.wrong[key];
+    if (!Array.isArray(list)) return;
+    const i = list.findIndex((x) => x.id === questionId);
+    if (i < 0) return;
+    list.splice(i, 1);
+    if (!list.length) delete p.wrong[key];
+    this.save();
+  },
+
+  /** Câu sai sắp theo số lần sai rồi tới lần sai gần nhất. `key` rỗng thì gộp mọi chủ đề. */
+  wrongList(key) {
+    const p = this.load();
+    const w = p.wrong || {};
+    const keys = key ? [key] : Object.keys(w);
+    const out = [];
+    keys.forEach((k) => {
+      (Array.isArray(w[k]) ? w[k] : []).forEach((x) => {
+        const [subject, topic] = k.split('|');
+        out.push({ ...x, subject, topic, key: k });
+      });
+    });
+    return out.sort((a, b) => (b.tries || 1) - (a.tries || 1) || (b.at || 0) - (a.at || 0));
+  },
+
+  /** Đếm câu sai, dùng cho nhãn trên nút. */
+  wrongCount(key) {
+    return this.wrongList(key).length;
+  },
+
   /**
    * Thưởng đăng nhập: mỗi **tài khoản** một lần mỗi ngày, không phải mỗi máy.
    *
