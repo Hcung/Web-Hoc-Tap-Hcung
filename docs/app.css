@@ -763,6 +763,81 @@ p { margin: 0; }
 
 .filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 16px; }
 
+/* ═══════════════════════════════════════ nút chọn nhiều tầng ══
+ *
+ * Dùng cho tab Tiếng Anh: trình độ → mục → chủ đề. Thay cho `select`, vì một danh sách
+ * kéo giấu hết lựa chọn và giấu cả thứ tự tăng dần của trình độ.
+ *
+ * Mỗi nút là một khối: chữ chính ở trên, số đếm ở dưới. Số đếm quan trọng — người học cần
+ * biết bấm vào sẽ có bao nhiêu từ, trước khi bấm.
+ */
+.pick-head {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: .14em;
+  text-transform: uppercase;
+  color: var(--txt-3);
+  margin: 16px 0 7px;
+}
+.pick-head:first-child { margin-top: 0; }
+
+.pick-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-bottom: 4px;
+}
+
+.pick {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  padding: 8px 13px;
+  min-width: 74px;
+  border: 1px solid var(--line-2);
+  border-radius: 8px;
+  background: var(--card, rgba(255, 255, 255, .028));
+  color: var(--txt-2);
+  font: inherit;
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 140ms var(--ease-out),
+              background 140ms var(--ease-out),
+              transform 120ms var(--ease-out);
+}
+.pick b { font-size: 13px; font-weight: 700; color: var(--txt); letter-spacing: .01em; }
+.pick span { font-size: 10px; color: var(--txt-3); font-variant-numeric: tabular-nums; }
+
+.pick-lg { padding: 10px 15px; min-width: 128px; }
+.pick-lg b { font-size: 13.5px; }
+.pick-sm { flex-direction: row; align-items: center; gap: 5px; padding: 6px 11px; }
+.pick-sm b { font-size: 11.5px; }
+.pick-sm span { font-size: 9.5px; }
+
+/* trạng thái chọn: viền màu, nền nhạt, không đổi kích thước */
+.pick.on {
+  border-color: var(--tone, var(--accent));
+  background: color-mix(in srgb, var(--tone, var(--accent)) 12%, transparent);
+}
+.pick.on b { color: var(--tone, var(--accent)); }
+
+/* rỗng: mở được nhưng nói thật là không có từ */
+.pick.dead { opacity: .38; cursor: not-allowed; }
+.pick:disabled { pointer-events: none; }
+
+@media (hover: hover) and (pointer: fine) {
+  .pick:hover:not(:disabled) { border-color: var(--tone, var(--txt-3)); transform: translateY(-1px); }
+}
+.pick:active:not(:disabled) { transform: scale(.97); }
+
+/* điện thoại: nút thấp hơn, chạm dễ hơn */
+@media (max-width: 640px) {
+  .pick { padding: 9px 12px; min-width: 66px; }
+  .pick-lg { min-width: 104px; flex: 1 1 104px; }
+  .pick-sm { padding: 8px 11px; }
+}
+
 .sel {
   appearance: none; -webkit-appearance: none;
   background-color: var(--surface); color: var(--txt);

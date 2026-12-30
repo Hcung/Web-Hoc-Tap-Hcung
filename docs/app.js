@@ -32,6 +32,7 @@ const State = {
   sprintAnswers: {}, sprintStarted: 0,
   genCount: 20,
   genShuffle: true,
+  arenaSubject: 'toan',
 };
 
 const TRACKS = {
@@ -646,20 +647,29 @@ function renderExamStage(box, subj, stage) {
   if (Nav.track === 'tn') return renderExamGenerator(box, subj, stage);
 
   /* HK2 và tổng hợp: chọn đề có sẵn */
-  const bar = el('div', 'filters');
-  const term = el('select', 'sel');
-  term.innerHTML = '<option value="">Mọi học kỳ</option>' +
-    Object.entries(TERM).map(([k, v]) => `<option value="${k}">${v}</option>`).join('');
-  bar.appendChild(term);
-  box.appendChild(bar);
-
   const listBox = el('div');
   listBox.innerHTML = '<div class="skel" style="height:120px"></div>';
+
+  /* Học kỳ bằng nút, không dùng `select`: chỉ có hai ba lựa chọn, hiện hết thì nhanh hơn. */
+  box.appendChild(el('div', 'pick-head', 'Học kỳ của đề'));
+  const row = el('div', 'pick-row');
+  let curTerm = '';
+
+  const opts = [['', 'Tất cả']].concat(Object.entries(TERM));
+  const btns = [];
+  opts.forEach(([k, label]) => {
+    const b = el('button', 'pick pick-sm' + (curTerm === k ? ' on' : ''), esc(label));
+    b.addEventListener('click', () => {
+      curTerm = k;
+      btns.forEach((x) => x.classList.toggle('on', x === b));
+      loadPapers(listBox, subj, stage, curTerm);
+    });
+    btns.push(b);
+    row.appendChild(b);
+  });
+  box.appendChild(row);
+
   box.appendChild(listBox);
-
-  const termOf = () => term.value;
-  term.addEventListener('change', () => loadPapers(listBox, subj, stage, termOf()));
-
   loadPapers(listBox, subj, stage, '');
 }
 
@@ -738,18 +748,36 @@ function renderExamGenerator(box, subj, stage) {
       làm cùng một đề sẽ khác thứ tự lựa chọn.
     </span>`;
 
-  const count = el('select', 'sel');
-  count.innerHTML = [10, 20, 30, 40].map((n) =>
-    `<option value="${n}"${State.genCount === n ? ' selected' : ''}>${n} câu</option>`).join('');
-  count.addEventListener('change', (e) => { State.genCount = Number(e.target.value); });
-  bar.appendChild(count);
+  /* Số câu và đảo đáp án bằng nút — đồng bộ với ba tab còn lại. */
+  const cRow = el('div', 'pick-row');
+  cRow.style.margin = '10px 0 0';
+  [10, 20, 30, 40].forEach((n) => {
+    const b = el('button', 'pick pick-sm' + (State.genCount === n ? ' on' : ''), `${n} câu`);
+    b.addEventListener('click', () => {
+      State.genCount = n;
+      $$('.pick', cRow).forEach((x) => x.classList.remove('on'));
+      b.classList.add('on');
+    });
+    cRow.appendChild(b);
+  });
+  bar.appendChild(cRow);
 
-  const shuffle = el('select', 'sel');
-  shuffle.innerHTML = '<option value="1">Đảo đáp án</option><option value="0">Giữ nguyên</option>';
-  shuffle.addEventListener('change', (e) => { State.genShuffle = e.target.value === '1'; });
-  bar.appendChild(shuffle);
+  const sRow = el('div', 'pick-row');
+  sRow.style.margin = '8px 0 0';
+  const shOn = State.genShuffle !== false;
+  [['1', 'Đảo đáp án', shOn], ['0', 'Giữ nguyên', !shOn]].forEach(([v, label, on]) => {
+    const b = el('button', 'pick pick-sm' + (on ? ' on' : ''), label);
+    b.addEventListener('click', () => {
+      State.genShuffle = v === '1';
+      $$('.pick', sRow).forEach((x) => x.classList.remove('on'));
+      b.classList.add('on');
+    });
+    sRow.appendChild(b);
+  });
+  bar.appendChild(sRow);
 
   const goBtn = el('button', 'btn primary', 'Tạo đề');
+  goBtn.style.marginTop = '10px';
   goBtn.addEventListener('click', () => generateExam(subj, stage));
   bar.appendChild(goBtn);
   box.appendChild(bar);
@@ -1132,15 +1160,32 @@ function renderArena(root) {
   root.appendChild(el('div', 'sect-title',
     '<h2>Đấu trường</h2><span class="sub">10 câu · 4 phút · kỷ lục lưu trên máy</span>'));
 
-  const bar = el('div', 'filters');
-  const sel = el('select', 'sel');
-  sel.innerHTML = ['hoa', 'sinh', 'toan', 'vatly'].map((s) =>
-    `<option value="${s}">${sname(s)}</option>`).join('');
-  bar.appendChild(sel);
+  /* Môn của lượt đấu bằng nút — đồng bộ toàn web. */
+  root.appendChild(el('div', 'pick-head', 'Môn'));
+  const row = el('div', 'pick-row');
+  let cur = State.arenaSubject || 'toan';
+  const subs = ['hoa', 'sinh', 'toan', 'vatly'];
+
+  const btns = [];
+  subs.forEach((s) => {
+    const b = el('button', 'pick' + (cur === s ? ' on' : ''));
+    b.innerHTML = `<b>${esc(sname(s))}</b><span>${Data.bank().filter((q) => q.subject === s).length} câu</span>`;
+    b.addEventListener('click', () => {
+      cur = s;
+      State.arenaSubject = s;
+      btns.forEach((x) => x.classList.toggle('on', x === b));
+    });
+    btns.push(b);
+    row.appendChild(b);
+  });
+  root.appendChild(row);
+
+  const act = el('div', 'q-actions');
   const goBtn = el('button', 'btn primary', 'Bắt đầu');
-  goBtn.addEventListener('click', () => startSprint(sel.value));
-  bar.appendChild(goBtn);
-  root.appendChild(bar);
+  goBtn.style.marginTop = '12px';
+  goBtn.addEventListener('click', () => startSprint(cur));
+  act.appendChild(goBtn);
+  root.appendChild(act);
 
   const hist = Progress.load().sprints || [];
   const box = el('div', 'board');
@@ -1293,7 +1338,81 @@ function finishSprint() {
 
 /* ─────────────────────────────────────────────── Tiếng Anh */
 
-const enState = { tab: 'vocab', level: '', topic: '', page: 0, quiz: null, picked: null, gram: null };
+const enState = { tab: 'vocab', level: '', bucket: '', topic: '', page: 0, quiz: null, quizLevel: '', picked: null, gram: null, gramGroup: '' };
+
+/*
+ * Tiếng Anh — bốn tầng lựa chọn, không dùng `select`.
+ *
+ * ## Vì sao bỏ danh sách kéo
+ *
+ * Người dùng phải mở một hộp, đọc năm dòng, chọn một dòng, rồi hộp đóng lại. Trên điện
+ * thoại việc đó nặng hơn nhiều so với nhìn thấy cả năm lựa chọn và chạm một cái. Và một
+ * danh sách kéo giấu mất thứ tự tăng dần của trình độ — thứ mà người học cần thấy để biết
+ * mình đang ở đâu.
+ *
+ * ## Bốn tầng
+ *
+ *   trình độ   A2 / B1 / B2 / C1 / C2 — mỗi ô có số từ và thanh tiến độ
+ *   mục         Cơ bản / Nâng cao / Tiếng thông dụng / Bản ngữ / Hay gặp trong thi
+ *   chủ đề      education / society / travel…
+ *   danh sách   thẻ từ, có phân trang
+ *
+ * Tầng "mục" là cách gom theo **độ khó thực dụng**, không phải theo CEFR thuần: người ôn
+ * thi cần "hay gặp trong tốt nghiệp" hơn là "B2".
+ */
+
+const EN_BUCKETS = [
+  { id: 'co-ban', name: 'Cơ bản', levels: ['A2'], tone: '#4ade80',
+    desc: 'Nền tảng: từ thông dụng nhất, dùng được ngay trong câu đơn giản.' },
+  { id: 'nang-cao', name: 'Nâng cao', levels: ['C1', 'C2'], tone: '#a78bfa',
+    desc: 'Từ học thuật và ít gặp: đọc hiểu văn bản dài, viết luận.' },
+  { id: 'thong-dung', name: 'Tiếng thông dụng', levels: ['B1', 'B2'], tone: '#60a5fa',
+    desc: 'Giao tiếp hằng ngày và công việc: phần lớn đề thi nằm ở đây.' },
+  { id: 'ban-ngu', name: 'Bản ngữ', levels: ['C1', 'C2'], tone: '#f472b6',
+    desc: 'Cách người bản ngữ thật sự dùng: collocation, thành ngữ, sắc thái.' },
+  { id: 'thi', name: 'Hay gặp trong thi', levels: [], tone: '#ffb454',
+    desc: 'Từ xuất hiện nhiều trong đề tốt nghiệp và đề cuối kỳ.' },
+];
+
+function enBucket(id) {
+  return EN_BUCKETS.find((b) => b.id === id) || null;
+}
+
+/**
+ * Lọc từ vựng theo trình độ + mục + chủ đề.
+ *
+ * Mục "Hay gặp trong thi" không lọc theo CEFR mà theo **tần suất trong đề**: từ nào có
+ * collocation (cụm đi kèm) và nằm trong chủ đề hay ra đề thì được ưu tiên. Đó là cách gần
+ * đúng nhất khi ngân hàng không có nhãn "tần suất thi" riêng.
+ */
+function enFilter({ level = '', bucket = '', topic = '' } = {}) {
+  let rows = Data.vocab();
+  const b = enBucket(bucket);
+
+  if (level) rows = rows.filter((w) => w.level === level);
+  if (topic) rows = rows.filter((w) => w.topic === topic);
+
+  if (b) {
+    if (b.id === 'thi') {
+      /* Chủ đề hay ra đề + có collocation = từ đáng học cho kỳ thi. */
+      const hot = new Set(['education', 'society', 'environment', 'technology', 'work']);
+      rows = rows
+        .filter((w) => hot.has(w.topic) && (w.collocations || []).length > 0)
+        .sort((a, b2) => (b2.collocations || []).length - (a.collocations || []).length);
+    } else {
+      rows = rows.filter((w) => b.levels.includes(w.level));
+    }
+  }
+
+  return rows;
+}
+
+/** Đếm từ theo từng mục, để hiện số trên nút. */
+function enBucketCounts() {
+  const out = {};
+  EN_BUCKETS.forEach((b) => { out[b.id] = enFilter({ bucket: b.id }).length; });
+  return out;
+}
 
 function renderEnglish(root) {
   root.appendChild(el('div', 'sect-title',
@@ -1313,34 +1432,121 @@ function renderEnglish(root) {
 }
 
 function enVocab(root) {
-  const bar = el('div', 'filters');
-  const lv = el('select', 'sel');
-  lv.innerHTML = '<option value="">Mọi trình độ</option>' +
-    ['A2', 'B1', 'B2', 'C1', 'C2'].map((x) =>
-      `<option value="${x}"${enState.level === x ? ' selected' : ''}>${x}</option>`).join('');
-  lv.addEventListener('change', (e) => { enState.level = e.target.value; enState.page = 0; paint(false); });
-  bar.appendChild(lv);
+  const all = Data.vocab();
+  const counts = enBucketCounts();
 
-  const tp = el('select', 'sel');
-  const topics = [...new Set(Data.vocab().map((w) => w.topic))].sort();
-  tp.innerHTML = '<option value="">Mọi chủ đề</option>' +
-    topics.map((x) => `<option value="${x}"${enState.topic === x ? ' selected' : ''}>${x}</option>`).join('');
-  tp.addEventListener('change', (e) => { enState.topic = e.target.value; enState.page = 0; paint(false); });
-  bar.appendChild(tp);
-  root.appendChild(bar);
+  /* ── tầng 1: trình độ ── */
+  root.appendChild(el('div', 'pick-head', 'Trình độ'));
+  const lvRow = el('div', 'pick-row');
 
-  let rows = Data.vocab();
-  if (enState.level) rows = rows.filter((w) => w.level === enState.level);
-  if (enState.topic) rows = rows.filter((w) => w.topic === enState.topic);
+  const lvCount = {};
+  all.forEach((w) => { lvCount[w.level] = (lvCount[w.level] || 0) + 1; });
+  const levels = [['', 'Tất cả', all.length], ...['A2', 'B1', 'B2', 'C1', 'C2']
+    .map((x) => [x, x, lvCount[x] || 0])];
 
-  const per = 50;
+  levels.forEach(([val, label, n]) => {
+    const b = el('button', 'pick' + (enState.level === val ? ' on' : ''));
+    b.innerHTML = `<b>${esc(label)}</b><span>${n} từ</span>`;
+    b.addEventListener('click', () => {
+      enState.level = val;
+      enState.page = 0;
+      paint(false);
+    });
+    lvRow.appendChild(b);
+  });
+  root.appendChild(lvRow);
+
+  /* ── tầng 2: mục — chỉ hiện khi đã chọn một trình độ ── */
+  if (enState.level) {
+    root.appendChild(el('div', 'pick-head', 'Mục trong ' + enState.level));
+    const bkRow = el('div', 'pick-row');
+
+    EN_BUCKETS.forEach((bk) => {
+      const n = enFilter({ level: enState.level, bucket: bk.id }).length;
+      const on = enState.bucket === bk.id;
+      const b = el('button', 'pick pick-lg' + (on ? ' on' : '') + (n === 0 ? ' dead' : ''));
+      b.style.setProperty('--tone', bk.tone);
+      b.innerHTML = `<b>${esc(bk.name)}</b><span>${n} từ</span>`;
+      /*
+       * Nút rỗng vẫn hiện nhưng bị khoá, kèm lời giải thích trong `title`.
+       *
+       * Ẩn hẳn thì gọn hơn, nhưng người học sẽ không biết mục đó tồn tại — và khi chuyển
+       * sang trình độ khác họ không hiểu vì sao có thêm ba nút. Hiện đủ năm, khoá ba, đọc
+       * được lý do, là cách nói thật mà vẫn giữ hình dạng ổn định.
+       */
+      b.title = n === 0
+        ? bk.name + ': không có từ nào ở trình độ ' + enState.level +
+          '. Mục này gom từ ' + (bk.levels.join(', ') || 'trình độ khác') + '.'
+        : bk.desc;
+      b.disabled = n === 0;
+      b.addEventListener('click', () => {
+        enState.bucket = on ? '' : bk.id;
+        enState.page = 0;
+        paint(false);
+      });
+      bkRow.appendChild(b);
+    });
+
+    /* nút bỏ lọc mục, để quay lại xem cả trình độ */
+    const clr = el('button', 'pick pick-sm' + (enState.bucket ? '' : ' on'), 'Mọi mục');
+    clr.addEventListener('click', () => { enState.bucket = ''; enState.page = 0; paint(false); });
+    bkRow.appendChild(clr);
+
+    root.appendChild(bkRow);
+
+    const desc = enBucket(enState.bucket);
+    if (desc) {
+      const note = el('p', 'tiny');
+      note.style.cssText = 'margin:-4px 0 12px;color:var(--txt-3)';
+      note.textContent = desc.desc;
+      root.appendChild(note);
+    }
+  }
+
+  /* ── tầng 3: chủ đề ── */
+  root.appendChild(el('div', 'pick-head', 'Chủ đề'));
+  const tpRow = el('div', 'pick-row');
+
+  const tCount = {};
+  enFilter({ level: enState.level, bucket: enState.bucket })
+    .forEach((w) => { tCount[w.topic] = (tCount[w.topic] || 0) + 1; });
+  const topics = [...new Set(all.map((w) => w.topic))].sort();
+
+  const allBtn = el('button', 'pick pick-sm' + (enState.topic ? '' : ' on'), 'Tất cả');
+  allBtn.addEventListener('click', () => { enState.topic = ''; enState.page = 0; paint(false); });
+  tpRow.appendChild(allBtn);
+
+  topics.forEach((x) => {
+    const n = tCount[x] || 0;
+    const b = el('button', 'pick pick-sm' + (enState.topic === x ? ' on' : '') + (n === 0 ? ' dead' : ''));
+    b.innerHTML = `${esc(x)}<span>${n}</span>`;
+    b.disabled = n === 0;
+    b.addEventListener('click', () => { enState.topic = x; enState.page = 0; paint(false); });
+    tpRow.appendChild(b);
+  });
+  root.appendChild(tpRow);
+
+  /* ── tầng 4: danh sách ── */
+  const rows = enFilter(enState);
+  const per = 40;
   const total = rows.length;
+  const maxPage = Math.max(0, Math.ceil(total / per) - 1);
+  if (enState.page > maxPage) enState.page = maxPage;
   const page = rows.slice(enState.page * per, (enState.page + 1) * per);
 
-  root.appendChild(el('p', 'tiny', `${total} từ · trang ${enState.page + 1}`));
+  const head = el('div', 'sect-title list-head');
+  head.style.marginTop = '18px';
+  head.innerHTML = `<h2 style="font-size:13px">${total} từ</h2>
+    <span class="sub">${enState.page + 1} / ${maxPage + 1}</span>`;
+  root.appendChild(head);
+
+  if (!total) {
+    root.appendChild(el('div', 'empty',
+      '<h3>Không có từ nào khớp</h3><p>Thử bỏ một bộ lọc — mục và chủ đề cộng lại có thể rỗng.</p>'));
+    return;
+  }
 
   const grid = el('div', 'vocab-grid');
-  grid.style.marginTop = '10px';
   page.forEach((w) => {
     const c = el('div', 'vocab');
     c.innerHTML = `
@@ -1357,33 +1563,53 @@ function enVocab(root) {
   const act = el('div', 'q-actions');
   if (enState.page > 0) {
     const prev = el('button', 'btn ghost', '← Trước');
-    prev.addEventListener('click', () => { enState.page -= 1; paint(false); });
+    prev.addEventListener('click', () => { enState.page -= 1; paint(false); window.scrollTo({ top: 0 }); });
     act.appendChild(prev);
   }
-  if ((enState.page + 1) * per < total) {
+  if (enState.page < maxPage) {
     const next = el('button', 'btn ghost', 'Sau →');
-    next.addEventListener('click', () => { enState.page += 1; paint(false); });
+    next.addEventListener('click', () => { enState.page += 1; paint(false); window.scrollTo({ top: 0 }); });
     act.appendChild(next);
   }
   root.appendChild(act);
 }
 
 function enQuiz(root) {
-  const bar = el('div', 'filters');
-  const lv = el('select', 'sel');
-  lv.innerHTML = '<option value="">Mọi trình độ</option>' +
-    ['A2', 'B1', 'B2', 'C1', 'C2'].map((x) => `<option value="${x}">${x}</option>`).join('');
-  bar.appendChild(lv);
+  /* Chọn trình độ bằng nút, cùng kiểu với tab Từ vựng — để cả tab chỉ có một cách chọn. */
+  root.appendChild(el('div', 'pick-head', 'Trình độ cho câu hỏi'));
+  const row = el('div', 'pick-row');
+
+  const all = Data.vocab();
+  const c = {};
+  all.forEach((w) => { c[w.level] = (c[w.level] || 0) + 1; });
+
+  const cur = enState.quizLevel || '';
+  [['', 'Tất cả', all.length], ...['A2', 'B1', 'B2', 'C1', 'C2'].map((x) => [x, x, c[x] || 0])]
+    .forEach(([val, label, n]) => {
+      const b = el('button', 'pick' + (cur === val ? ' on' : ''));
+      b.innerHTML = `<b>${esc(label)}</b><span>${n} từ</span>`;
+      b.addEventListener('click', () => {
+        enState.quizLevel = val;
+        enState.quiz = null;
+        enState.picked = null;
+        paint(false);
+      });
+      row.appendChild(b);
+    });
+  root.appendChild(row);
+
+  const act0 = el('div', 'q-actions');
   const goBtn = el('button', 'btn primary', 'Câu mới');
+  goBtn.style.marginTop = '12px';
   goBtn.addEventListener('click', () => {
-    enState.quiz = makeVocabQuiz(lv.value);
+    enState.quiz = makeVocabQuiz(cur);
     enState.picked = null;
     paint(false);
   });
-  bar.appendChild(goBtn);
-  root.appendChild(bar);
+  act0.appendChild(goBtn);
+  root.appendChild(act0);
 
-  if (!enState.quiz) { enState.quiz = makeVocabQuiz(''); enState.picked = null; }
+  if (!enState.quiz) { enState.quiz = makeVocabQuiz(cur); enState.picked = null; }
   const q = enState.quiz;
 
   const card = el('section', 'card');
@@ -1455,18 +1681,46 @@ function makeVocabQuiz(level) {
 }
 
 function enGrammar(root) {
-  const bar = el('div', 'filters');
-  const grp = el('select', 'sel');
-  const groups = [...new Set(Data.grammar().map((g) => g.group))].sort();
-  grp.innerHTML = '<option value="">Mọi nhóm</option>' +
-    groups.map((g) => `<option value="${g}">${g}</option>`).join('');
-  bar.appendChild(grp);
-  const goBtn = el('button', 'btn primary', 'Câu mới');
-  goBtn.addEventListener('click', () => { enState.gram = pickGrammar(grp.value); paint(false); });
-  bar.appendChild(goBtn);
-  root.appendChild(bar);
+  /* Nhóm ngữ pháp bằng nút — cùng kiểu với hai tab kia. */
+  root.appendChild(el('div', 'pick-head', 'Nhóm ngữ pháp'));
+  const row = el('div', 'pick-row');
 
-  if (!enState.gram) enState.gram = pickGrammar('');
+  const all = Data.grammar();
+  const cnt = {};
+  all.forEach((g) => { cnt[g.group] = (cnt[g.group] || 0) + 1; });
+  const groups = [...new Set(all.map((g) => g.group))].sort();
+
+  const cur = enState.gramGroup || '';
+
+  const allBtn = el('button', 'pick pick-sm' + (cur ? '' : ' on'), 'Tất cả');
+  allBtn.innerHTML = `Tất cả<span>${all.length}</span>`;
+  allBtn.addEventListener('click', () => {
+    enState.gramGroup = '';
+    enState.gram = null;
+    paint(false);
+  });
+  row.appendChild(allBtn);
+
+  groups.forEach((g) => {
+    const b = el('button', 'pick pick-sm' + (cur === g ? ' on' : ''));
+    b.innerHTML = `${esc(g)}<span>${cnt[g] || 0}</span>`;
+    b.addEventListener('click', () => {
+      enState.gramGroup = g;
+      enState.gram = null;
+      paint(false);
+    });
+    row.appendChild(b);
+  });
+  root.appendChild(row);
+
+  const act0 = el('div', 'q-actions');
+  const goBtn = el('button', 'btn primary', 'Câu mới');
+  goBtn.style.marginTop = '12px';
+  goBtn.addEventListener('click', () => { enState.gram = pickGrammar(cur); paint(false); });
+  act0.appendChild(goBtn);
+  root.appendChild(act0);
+
+  if (!enState.gram) enState.gram = pickGrammar(cur);
   const g = enState.gram;
 
   const card = el('section', 'card');
