@@ -153,14 +153,42 @@ const Progress = {
     return gain;
   },
 
-  /** Thưởng đăng nhập: random 0,01–0,5, mỗi ngày một lần. */
+  /**
+   * Thưởng đăng nhập: mỗi **tài khoản** một lần mỗi ngày, không phải mỗi máy.
+   *
+   * ## Lỗi cũ
+   *
+   * `p.lastLogin` nằm trong localStorage — mỗi trình duyệt một bản. Đăng nhập PC nhận
+   * +0,06, mở điện thoại thì `lastLogin` ở đó vẫn là hôm qua, nên lại được +0,06. Cùng một
+   * người, cùng một ngày, hai lần cộng.
+   *
+   * ## Cách sửa
+   *
+   * Khoá chống trùng phải theo **tài khoản**, và phải nằm ở nơi mọi thiết bị đọc chung.
+   * - Đang online: máy chủ giữ `last_bonus_day` trong bảng tài khoản, cộng vào `points`
+   *   của tài khoản. Client chỉ hiện số máy chủ trả về.
+   * - Offline: khoá là `bonusDay` trong hồ sơ, nhưng khoá theo tên tài khoản chứ không
+   *   theo máy — `bonusDay: { [username]: '2026-12-30' }`.
+   *
+   * Trả về số điểm vừa cộng, hoặc 0 nếu hôm nay đã nhận.
+   */
   loginBonus() {
+    const me = (typeof Accounts !== 'undefined') ? Accounts.current() : null;
+    /* Đang online: máy chủ quyết định. Gọi ở đây chỉ để đồng bộ con số hiển thị;
+       phần cộng thật nằm trong `handleLogin` của máy chủ. */
+    if (me && me.server) return 0;
+
     const p = this.load();
     const today = new Date().toISOString().slice(0, 10);
-    if (p.lastLogin === today) return 0;
+    const who = me ? me.username : '@may-nay';
+
+    if (!p.bonusDay || typeof p.bonusDay !== 'object') p.bonusDay = {};
+    if (p.bonusDay[who] === today) return 0;
+
     const amount = round2(0.01 + Math.random() * 0.49);
     p.points = round2(p.points + amount);
-    p.lastLogin = today;
+    p.bonusDay[who] = today;
+    p.lastLogin = today;          // giữ lại cho bản cũ đọc được
     this.save();
     return amount;
   },
