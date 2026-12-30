@@ -296,6 +296,7 @@ function renderSubjects(root) {
       ? '<span class="subj-warn">chưa có câu cho học kỳ này</span>'
       : '';
     b.innerHTML = `
+      <i class="shine"></i>
       <div class="subj-top">
         <span class="subj-dot" style="background:${shue(id)}22;color:${shue(id)}">${esc(sname(id)[0])}</span>
         <span class="subj-name">${esc(sname(id))}</span>
@@ -348,7 +349,7 @@ function renderSubject(root) {
   stages.forEach((s) => {
     const locked = s.id === 'advanced' && !st.advancedOpen;
     const b = el('button', 'stage' + (Nav.stage === s.id ? ' on' : '') + (locked ? ' locked' : ''));
-    b.innerHTML = `<b>${esc(s.name)}</b><span>${locked
+    b.innerHTML = `<i class="shine"></i><b>${esc(s.name)}</b><span>${locked
       ? 'còn thiếu ' + st.need.toFixed(2) + ' điểm'
       : esc(s.note)}</span>`;
     b.addEventListener('click', () => {
@@ -1110,66 +1111,179 @@ function submitExam(btn) {
 /* ─────────────────────────────────────────────── bảng vinh danh */
 
 function renderBoard(root) {
-  root.appendChild(el('div', 'sect-title',
-    '<h2>Bảng vinh danh</h2><span class="sub">xếp theo điểm tích luỹ</span>'));
-
   const me = (typeof Accounts !== 'undefined') ? Accounts.current() : null;
   const myClass = me ? Accounts.classOf(me) : null;
 
-  /* Offline: không bịa số. Một bảng xếp hạng trống nói thật rằng chưa đọc được, còn một
-     bảng chỉ có mỗi tên mình thì nói dối rằng mình đang đứng đầu. */
-  if (typeof Accounts === 'undefined' || Accounts.offline) {
-    root.appendChild(el('div', 'empty',
-      '<h3>Không đọc được bảng xếp hạng</h3>' +
-      '<p>Máy chủ đang không phản hồi. Điểm vẫn được lưu trên máy này và sẽ gửi lên khi có mạng.</p>'));
-    return;
+  root.appendChild(el('div', 'sect-title board-title',
+    '<h2>Bảng vinh danh</h2><span class="sub">xếp theo điểm tích luỹ</span>'));
+
+  /* Offline không có nghĩa là không có gì để xem. Bảng lần đọc được gần nhất vẫn nằm trong
+     localStorage — hiện nó kèm nhãn thời gian, thay vì một khung trống. Người học cần thấy
+     mình đứng đâu, kể cả khi máy chủ đang ngủ. */
+  const offline = typeof Accounts === 'undefined' || Accounts.offline;
+  if (offline) {
+    root.appendChild(el('div', 'board-offline',
+      '<b>Đang dùng bản lưu trên máy</b>' +
+      '<span>Máy chủ chưa trả lời — điểm vẫn được giữ và sẽ gửi lên khi có mạng.</span>'));
   }
 
   const tabs = [];
   if (myClass) tabs.push(['class', 'Lớp ' + myClass.name]);
   tabs.push(['all', 'Toàn bộ']);
 
-  const seg = el('div', 'seg');
-  const box = el('div');
+  const seg = el('div', 'seg board-seg');
+  const box = el('div', 'board-wrap');
   let current = tabs[0][0];
+
+  /* Số chạy lên. Không chạy khi người dùng đã tắt hiệu ứng chuyển động — một con số tự nhảy
+     là thứ khó chịu nhất trong trường hợp đó, còn số đứng yên thì vẫn đọc được. */
+  const countUp = (node, to) => {
+    const reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reduce || !isFinite(to)) { node.textContent = Number(to || 0).toFixed(2); return; }
+    const t0 = performance.now(), dur = 900;
+    const tick = (t) => {
+      const p = Math.min(1, (t - t0) / dur);
+      const e = 1 - Math.pow(1 - p, 3);
+      node.textContent = (to * e).toFixed(2);
+      if (p < 1) requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  };
 
   const paintRows = async () => {
     box.innerHTML = '';
-    box.appendChild(el('p', 'tiny', 'đang tải…'));
+    box.appendChild(el('div', 'board-loading',
+      '<span class="skel"></span><span class="skel"></span><span class="skel"></span>'));
 
-    const rows = current === 'class'
+    const cacheKey = 'hcung.board.' + current;
+    let rows = current === 'class'
       ? await Accounts.boardOfClass(me ? me.cls : '')
       : await Accounts.boardAll();
+
+    /* Render ngủ sau 15 phút, và mỗi lần ngủ thì bảng về rỗng — người học mở tab Vinh danh
+     * thấy trống, tưởng không ai có điểm. Đệm bảng lần đọc được gần nhất vào localStorage
+     * và dùng nó khi máy chủ không trả lời; nhãn dưới bảng nói rõ số liệu này cũ từ lúc nào. */
+    let stale = null;
+    if (!rows.length) {
+      try {
+        const raw = JSON.parse(localStorage.getItem(cacheKey) || 'null');
+        if (raw && Array.isArray(raw.rows) && raw.rows.length) {
+          rows = raw.rows;
+          stale = raw.at || '';
+        }
+      } catch { /* bộ nhớ đệm hỏng: coi như chưa từng có */ }
+    } else {
+      try {
+        localStorage.setItem(cacheKey,
+          JSON.stringify({ at: new Date().toISOString(), rows }));
+      } catch { /* trình duyệt chặn ghi: bảng vẫn hiện, chỉ không đệm được */ }
+    }
 
     box.innerHTML = '';
 
     if (!rows.length) {
       box.appendChild(el('div', 'empty',
-        '<h3>Chưa có ai</h3><p>Làm một đề là có tên trong bảng — sau khi thầy duyệt tài khoản.</p>'));
+        '<h3>Chưa đọc được bảng</h3><p>Máy chủ đang khởi động lại. Bảng sẽ có sau lần tải kế tiếp — ' +
+        'điểm của em vẫn được giữ.</p>'));
       return;
     }
 
-    const list = el('div', 'board');
-    rows.forEach((r, i) => {
-      const cls = i === 0 ? ' gold' : i === 1 ? ' silver' : i === 2 ? ' bronze' : '';
-      const mine = me && r.username === me.username ? ' me' : '';
-      const row = el('div', 'row' + cls + mine);
-      row.style.animationDelay = (i * 22) + 'ms';
-      row.style.animation = 'fadeUp var(--dur-base) var(--ease-out-expo) both';
-      row.innerHTML = `
-        <span class="row-rank">${r.rank || i + 1}</span>
-        <span class="row-av">${esc((r.display || '?').charAt(0).toUpperCase())}</span>
-        <span class="row-name">${esc(r.display)}
-          ${mine ? '<span class="tiny"> · bạn</span>' : ''}</span>
-        <span class="row-meta">${r.lessons ? r.lessons + ' bài · ' : ''}${((r.best || 0)).toFixed(2)}/10</span>
-        <span class="row-pts">${(r.points || 0).toFixed(2)}</span>`;
-      list.appendChild(row);
+    const bestPts = Math.max(1e-6, ...rows.map((r) => Number(r.points) || 0));
+    const sumPts = rows.reduce((s, r) => s + (Number(r.points) || 0), 0);
+
+    /* dòng số liệu: đếm được, không phải lời khen */
+    const stat = el('div', 'board-stat');
+    stat.innerHTML =
+      `<span><b>${rows.length}</b> người</span>` +
+      `<span><b>${sumPts.toFixed(2)}</b> điểm tổng</span>` +
+      `<span><b>${(Number(rows[0].points) || 0).toFixed(2)}</b> dẫn đầu</span>`;
+    box.appendChild(stat);
+
+    /* ── bục vinh danh: nhất ở giữa, nhì bên trái, ba bên phải ──
+     * Thứ tự DOM là [nhì, nhất, ba] để mắt đọc từ trái sang và dừng lại ở người cao nhất.
+     * Bục có chiều cao khác nhau — đó là thứ duy nhất nói "hạng" mà không cần đọc số.
+     */
+    const top3 = rows.slice(0, 3);
+    const podium = el('div', 'podium');
+    const SLOT = [1, 0, 2];
+    SLOT.forEach((idx, slot) => {
+      const r = top3[idx];
+      const place = idx + 1;
+      if (!r) {
+        const ghost = el('div', 'pod pod-' + place + ' pod-empty');
+        ghost.style.setProperty('--slot', slot);
+        ghost.innerHTML = '<div class="pod-card"><div class="pod-av"><span>?</span></div>' +
+          '<div class="pod-name">chưa có ai</div></div><div class="pod-base"></div>';
+        podium.appendChild(ghost);
+        return;
+      }
+      const mine = me && r.username === me.username;
+      const pod = el('div', 'pod pod-' + place + (mine ? ' me' : ''));
+      pod.style.setProperty('--slot', slot);
+      pod.innerHTML = `
+        ${place === 1 ? '<div class="pod-crown">👑</div>' : ''}
+        <div class="pod-sparks"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+        <div class="pod-card">
+          <div class="pod-av">
+            <span>${esc((r.display || '?').charAt(0).toUpperCase())}</span>
+            <em class="pod-medal">${place}</em>
+          </div>
+          <div class="pod-name">${esc(r.display)}${mine ? '<i class="pod-you">bạn</i>' : ''}</div>
+          <div class="pod-meta">${r.lessons ? r.lessons + ' bài · ' : ''}${((r.best || 0)).toFixed(2)}/10</div>
+          <div class="pod-pts"><b>0.00</b><i>điểm</i></div>
+        </div>
+        <div class="pod-base">
+          <span class="pod-rank">${r.rank || place}</span>
+          <span class="pod-shine"></span>
+        </div>`;
+      podium.appendChild(pod);
     });
-    box.appendChild(list);
+    box.appendChild(podium);
+
+    /* đếm điểm sau khi đã vào DOM — phần tử phải còn sống thì requestAnimationFrame mới chạy */
+    const ptNodes = $$('.pod-pts b', podium);
+    ptNodes.forEach((b, i) => {
+      const r = top3[SLOT[i]];
+      if (r) countUp(b, Number(r.points) || 0);
+    });
+
+    /* ── từ hạng 4 trở xuống ── */
+    const rest = rows.slice(3);
+    if (rest.length) {
+      const list = el('div', 'board');
+      rest.forEach((r, i) => {
+        const mine = me && r.username === me.username ? ' me' : '';
+        const row = el('div', 'row' + mine);
+        row.style.setProperty('--i', i);
+        /* Thanh tỷ lệ dùng căn bậc hai, không tuyến tính. Dữ liệu thật của lớp lệch rất mạnh:
+           người dẫn đầu 8.50, phần còn lại 0.00-0.36 — tuyến tính thì mọi thanh đều 2% và
+           không phân biệt được ai hơn ai. Căn hai nén khoảng cách lại để thứ tự vẫn đọc được.
+           Con số điểm thật vẫn in nguyên bên cạnh, nên thanh không nói dối về độ lớn. */
+        row.style.setProperty('--p',
+          Math.max(3, Math.sqrt((Number(r.points) || 0) / bestPts) * 100).toFixed(1) + '%');
+        row.innerHTML = `
+          <span class="row-rank">${r.rank || i + 4}</span>
+          <span class="row-av">${esc((r.display || '?').charAt(0).toUpperCase())}</span>
+          <span class="row-name">${esc(r.display)}${mine ? '<i class="row-you">bạn</i>' : ''}</span>
+          <span class="row-meta">${r.lessons ? r.lessons + ' bài · ' : ''}${((r.best || 0)).toFixed(2)}/10</span>
+          <span class="row-pts">${(Number(r.points) || 0).toFixed(2)}</span>
+          <span class="row-bar"></span>`;
+        list.appendChild(row);
+      });
+      box.appendChild(list);
+    }
 
     if (!me) {
       box.appendChild(el('p', 'tiny',
         'Chưa đăng nhập. Đăng nhập để thấy thứ hạng của em và để lượt làm bài được tính.'));
+    }
+    if (stale) {
+      const when = stale ? new Date(stale) : null;
+      const label = when && !isNaN(when)
+        ? when.toLocaleString('vi-VN', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
+        : 'lần trước';
+      box.appendChild(el('p', 'tiny board-stale',
+        `Bảng đang hiện bản lưu lúc ${label} — máy chủ chưa trả lời.`));
     }
   };
 
@@ -1596,7 +1710,7 @@ function enVocab(root) {
 
   const head = el('div', 'sect-title list-head');
   head.style.marginTop = '18px';
-  head.innerHTML = `<h2 style="font-size:13px">${total} từ</h2>
+  head.innerHTML = `<h2>${total} từ</h2>
     <span class="sub">${enState.page + 1} / ${maxPage + 1}</span>`;
   root.appendChild(head);
 
@@ -2550,7 +2664,7 @@ function openAccount(mode) {
       if (u.pending) {
         reg.innerHTML = `
           <div class="card" style="text-align:center;padding:18px 14px">
-            <div style="font-size:28px;line-height:1;margin-bottom:10px">⏳</div>
+            <div style="font-size:1.75rem;line-height:1;margin-bottom:10px">⏳</div>
             <h3 style="margin-bottom:6px">Đã gửi đăng ký</h3>
             <p class="tiny">Tài khoản <b>@${esc(u.username)}</b> đang chờ thầy duyệt.</p>
             <p class="tiny" style="margin-top:8px">Khi được duyệt, em quay lại đăng nhập.</p>
@@ -3177,6 +3291,33 @@ function paintWho() {
 }
 
 function boot() {
+  /* Cỡ chữ: ba nấc, đổi gốc rem của `html`. Mọi cỡ trong app.css đều là rem nên một biến
+   * đổi là cả trang đổi — không phải sửa từng rule. Lưu vào localStorage để lần sau mở vẫn
+   * giữ, vì người cần chữ to là người phải chỉnh lại mỗi lần thì sẽ bỏ cuộc. */
+  const FS_KEY = 'hcung.fontScale';
+  const FS_STEPS = [1, 1.14, 1.3];
+  let fsStep = 0;
+  try { fsStep = Math.min(2, Math.max(0, Number(localStorage.getItem(FS_KEY)) || 0)); } catch {}
+
+  const applyFont = () => {
+    const base = window.innerWidth >= 1900 ? 20.5 : window.innerWidth >= 1500 ? 19 : 17.5;
+    document.documentElement.style.fontSize = (base * FS_STEPS[fsStep]).toFixed(2) + 'px';
+    const b = document.getElementById('fs-btn');
+    if (b) b.dataset.step = String(fsStep);
+  };
+  applyFont();
+  window.addEventListener('resize', applyFont);
+
+  const fsBtn = document.getElementById('fs-btn');
+  if (fsBtn) {
+    fsBtn.addEventListener('click', () => {
+      fsStep = (fsStep + 1) % FS_STEPS.length;
+      try { localStorage.setItem(FS_KEY, String(fsStep)); } catch {}
+      applyFont();
+      toast(fsStep === 0 ? 'Cỡ chữ: vừa' : fsStep === 1 ? 'Cỡ chữ: lớn' : 'Cỡ chữ: rất lớn', 'ok');
+    });
+  }
+
   /*
    * Cổng vào — phải đăng nhập trước khi thấy bất kỳ nội dung nào.
    *
