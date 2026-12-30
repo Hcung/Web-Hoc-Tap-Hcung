@@ -99,10 +99,26 @@ const Feedback = {
     return lines.join('\n');
   },
 
-  /** Gửi lên server. Trả về { sent, saved, error }. */
+  /**
+   * Gửi lên server. Trả về { sent, saved, error }.
+   *
+   * ## Địa chỉ: Render, không phải máy thầy
+   *
+   * Bản trước gửi tới `HCUNG_ADMIN` — máy thầy ở nhà, qua tunnel Cloudflare. Kiến trúc đó
+   * đã bị bỏ: `HCUNG_ADMIN` để trống, nên **không góp ý nào gửi được**, và thông báo bảo
+   * "máy thầy đang tắt" trong khi máy thầy không còn trong hệ thống nữa.
+   *
+   * Render đã có route `/api/admin/feedback` và thư mục `data/feedback/` — đó là nơi đúng.
+   * Dùng `HCUNG_API` (máy chủ tài khoản), không phải `HCUNG_ADMIN`.
+   *
+   * ## Hai đường, cùng một đích
+   *
+   * `/api/feedback` công khai trên Render nhận góp ý từ học sinh. Nếu Render ngủ (15 phút
+   * không ai gọi) thì lưu tạm vào `localStorage` và báo thật — không giả vờ đã gửi.
+   */
   async submit(payload) {
-    const api = (typeof window !== 'undefined' && window.HCUNG_ADMIN)
-      ? String(window.HCUNG_ADMIN).replace(/\/$/, '')
+    const api = (typeof window !== 'undefined' && (window.HCUNG_API || window.HCUNG_ADMIN))
+      ? String(window.HCUNG_API || window.HCUNG_ADMIN).replace(/\/$/, '')
       : '';
 
     if (api) {
