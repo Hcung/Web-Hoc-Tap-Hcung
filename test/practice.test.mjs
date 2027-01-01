@@ -43,14 +43,15 @@ function fixture() {
   return { ...api, c };
 }
 
-test('short explanation focuses on the missed statement, retaining all source text under one disclosure', () => {
+test('feedback chỉ giải thích các ý đúng phần người học làm sai, lời giải đầy đủ nằm trong disclosure', () => {
   const { Practice } = fixture();
   const q = { type: 'true_false', answer: 'Đ-S-Đ-S', statements: [...'abcd'].map((key) => ({ key })),
     explain: 'a) Đúng: Nhiệt độ tăng.\nb) Sai: Áp suất giảm vì thể tích tăng.\nc) Đúng: Khí nhận nhiệt.\nd) Sai: Nhiệt độ không đổi.' };
-  const panel = Practice.feedback(q, 'ĐĐĐS', false);
+  const panel = Practice.feedback(q, 'ĐĐĐĐ', false);
   const [, answer, disclosure] = panel.children;
   assert.equal(answer.children[1].children.length, 4);
   assert.match(answer.children.at(-1).innerHTML, /b\) Sai: Áp suất giảm/);
+  assert.match(answer.children.at(-1).innerHTML, /d\) Sai: Nhiệt độ không đổi/);
   assert.ok(!answer.children.at(-1).innerHTML.includes('Nhiệt độ tăng'));
   assert.equal(disclosure.childElementCount, 1);
   disclosure.open = true;
@@ -58,6 +59,18 @@ test('short explanation focuses on the missed statement, retaining all source te
   disclosure.events.toggle();
   assert.equal(disclosure.childElementCount, 2);
   assert.equal(disclosure.children[1].innerHTML, q.explain);
+});
+
+test('MCQ explanation focuses on the selected option instead of the whole source paragraph', () => {
+  const { Practice } = fixture();
+  const q = { type: 'mcq', answer: 'A', options: {
+    A: 'Bành trướng là chiếm một phần thể tích của bình chứa.',
+    B: 'Khi áp suất tăng thì thể tích giảm.', C: 'Chất khí dễ nén.', D: 'Khối lượng riêng nhỏ.'
+  }, explain: 'Tính chất bành trướng của chất khí là luôn chiếm toàn bộ thể tích của bình chứa (không phải chỉ chiếm một phần). Các ý còn lại đều đúng.' };
+  const result = Practice.solution(q, 'A');
+  assert.match(result.short, /chiếm toàn bộ thể tích/);
+  assert.doesNotMatch(result.short, /Các ý còn lại/);
+  assert.ok(result.source.includes('Các ý còn lại'));
 });
 
 test('response labels follow the actual shuffled option, not letters in formulas or gene names', () => {
@@ -70,8 +83,8 @@ test('response labels follow the actual shuffled option, not letters in formulas
   assert.equal(result.answer, 'A. y');
   assert.equal(result.given, 'D. x');
   assert.equal(result.source, 'Đáp án đúng là A. Gene B không đổi. Phương án B dùng $A + B$.');
-  assert.equal(Object.keys(result.notes).length, 0);
-  assert.equal(Practice.solution(source, 'C').short, source.optionExplanations.B);
+  assert.equal(Object.keys(result.notes).length, 1);
+  assert.equal(Practice.solution(source, 'C').short, 'Phương án bạn chọn (C): Giải thích khác.');
   assert.equal(Practice.solution(prepareForExam(source, false), 'C').notes.C, source.optionExplanations.C);
   assert.equal(source.answer, 'B.');
 });

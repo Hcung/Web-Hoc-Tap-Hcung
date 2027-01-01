@@ -17,6 +17,62 @@ const Practice = {
       (match, prefix, keys) => keys ? prefix + keys.replace(/[A-E]/g, letter) : match);
   },
 
+  // Tách các câu để chọn đúng đoạn liên quan, vẫn giữ nguyên công thức và số thập phân.
+  sentences(text) {
+    const source = this.text(text);
+    if (!source) return [];
+    const parts = [];
+    let start = 0, math = '', depth = 0;
+    for (let i = 0; i < source.length; i++) {
+      const c = source[i];
+      if (c === '$' && source[i - 1] !== '\\') {
+        const token = source[i + 1] === '$' ? '$$' : '$';
+        math = math === token ? '' : token;
+        i += token.length - 1;
+      } else if (!math) {
+        if ('([{'.includes(c)) depth++;
+        if (')]}'.includes(c) && depth) depth--;
+        if (!depth && (c === '\n' || ('.!?'.includes(c) && /\s/.test(source[i + 1] || '')))) {
+          const part = source.slice(start, i + 1).trim();
+          if (part) parts.push(part);
+          start = i + 1;
+        }
+      }
+    }
+    const rest = source.slice(start).trim();
+    if (rest) parts.push(rest);
+    return parts;
+  },
+
+  // Chọn đúng đoạn nói về phương án đang được chữa, không kéo theo phần tổng kết.
+  choiceFocus(text, choice) {
+    const tokens = this.text(choice).toLocaleLowerCase('vi').match(/[\p{L}\p{N}]{4,}/gu) || [];
+    if (!tokens.length) return '';
+    const stop = new Set(['phương', 'phần', 'trong', 'được', 'của', 'với', 'một', 'những', 'chất', 'không']);
+    const useful = tokens.filter(token => !stop.has(token));
+    let best = '', score = 0;
+    for (const part of this.sentences(text)) {
+      const lower = part.toLocaleLowerCase('vi');
+      const current = useful.reduce((sum, token) => sum + (lower.includes(token) ? 1 : 0), 0);
+      if (current > score) { score = current; best = part; }
+    }
+    return score ? best : '';
+  },
+
+  // Tách các ý a)/b)/c)/d) để chữa đúng phần người học vừa sai.
+  labeledParts(text) {
+    const source = this.text(text);
+    if (!source) return [];
+    const marks = [...source.matchAll(/(?:^|\n)\s*([a-d])[).:]\s*/gi)];
+    if (marks.length < 2) return [];
+    return marks.map((mark, i) => source.slice(mark.index + mark[0].length, marks[i + 1]?.index ?? source.length).trim()).filter(Boolean).map((part, i) => `${marks[i][1].toLowerCase()}) ${part}`);
+  },
+
+  // Bỏ câu tổng kết các phương án khác; phần này không giải thích lựa chọn đang xem.
+  trimGeneric(text) {
+    return this.text(text).replace(/\s*(?:Các|Những)\s+(?:ý|phương án|câu|đáp án)\s+còn lại\b[^.!?]*(?:[.!?]|$)\s*$/iu, '').trim();
+  },
+
   // Lấy một ý trọn vẹn. Không đoán điểm ngắt trong biểu thức, số thập phân hay ngoặc.
   excerpt(text, focus = '') {
     if (!text) return '';
@@ -52,25 +108,47 @@ const Practice = {
     const mcq = !!choices && Object.keys(choices).length > 0;
     const correct = mcq ? Grade.letter(q.answer) : q.type === 'true_false' ? Grade.marks(q.answer) : String(q.answer ?? '');
     const withText = (value) => mcq && Object.hasOwn(choices, value) ? `${value}. ${choices[value]}` : value;
-    const originalOrder = !q.optionOrder || q.optionOrder === Object.keys(choices || {}).sort().join('');
+    const selectedKey = mcq && Object.hasOwn(choices, given) ? given : correct;
     const notes = {};
-    if (mcq && originalOrder && q.optionExplanations) {
-      for (const key of Object.keys(choices)) {
-        const note = this.text(q.optionExplanations[key]);
+    if (mcq && q.optionExplanations) {
+      // optionExplanations dùng khóa ngân hàng; map ngược về khóa gốc khi đề đã đảo.
+      const originalKey = (key) => q.optionOrder
+        ? q.optionOrder[Object.keys(choices).sort().indexOf(key)]
+        : key;
+      for (const key of new Set([selectedKey, correct])) {
+        const note = this.text(q.optionExplanations[originalKey(key)] ?? q.optionExplanations[key]);
         if (note) notes[key] = note;
       }
     }
     const explain = this.explanation(q);
-    const source = explain || this.text(q.example);
-    const concise = source.replace(/^[Đđ]áp án đúng là [A-E]\b\s*[.:—–-]?\s*/, '')
+    const rawSource = explain || this.text(q.example);
+    const attempted = given != null && String(given).trim() !== '';
+    const missed = q.type === 'true_false' && attempted
+      ? [...correct].flatMap((mark, i) => mark !== given?.[i] ? [i] : [])
+      : [];
+    const parts = this.labeledParts(rawSource);
+    const focusedParts = missed.length && parts.length
+      ? missed.map(i => parts.find(part => part.startsWith(`${'abcd'[i]})`))).filter(Boolean)
+      : [];
+    const selectedNote = notes[selectedKey];
+    const correctNote = notes[correct];
+    const noteParts = selectedKey !== correct
+      ? [selectedNote && `Phương án bạn chọn (${selectedKey}): ${selectedNote}`, correctNote && `Đáp án đúng (${correct}): ${correctNote}`]
+      : [correctNote];
+    const generic = this.trimGeneric(rawSource);
+    const optionFocus = mcq
+      ? this.choiceFocus(rawSource, choices[selectedKey] || choices[correct])
+      : '';
+    const focused = [...focusedParts, ...noteParts.filter(Boolean)].join('\n')
+      || optionFocus || generic;
+    const concise = focused.replace(/^[Đđ]áp án đúng là [A-E]\b\s*[.:—–-]?\s*/, '')
       .replace(/([a-d][).:]\s*(Đúng|Sai):)\s*\2\.\s*/gi, '$1 ');
-    const missed = q.type === 'true_false' ? [...correct].findIndex((c, i) => c !== given?.[i]) : -1;
-    const focus = missed < 0 ? '' : 'abcd'[missed];
-    const main = notes[correct] || concise;
-    const short = this.excerpt(main, focus);
+    const short = focusedParts.length > 1
+      ? focusedParts.map(part => this.excerpt(part) || part).join('\n')
+      : this.excerpt(concise);
     const formula = this.text(q.formula);
-    const more = !!(formula || Object.keys(notes).length || (source && short !== concise));
-    return { correct, answer: withText(correct), given: withText(given), source, short, formula, notes, more };
+    const more = !!(formula || rawSource);
+    return { correct, answer: withText(correct), given: withText(given), source: rawSource, focused: concise, short, formula, notes, more };
   },
 
   question(host, q, given, correct) {
@@ -90,7 +168,7 @@ const Practice = {
   },
 
   renderAnswer(host, q, given, { review = false } = {}) {
-    const { correct, answer, given: selected, short, source, formula, notes, more } = this.solution(q, given);
+    const { correct, answer, given: selected, short, source, focused, formula, notes, more } = this.solution(q, given);
     const panel = el('div', 'practice-answer');
     if (q.type === 'true_false') {
       panel.appendChild(el('p', 'practice-key', 'Đáp án từng ý'));
