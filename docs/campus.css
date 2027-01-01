@@ -48,7 +48,11 @@ button:focus-visible, a:focus-visible, summary:focus-visible, select:focus-visib
 /* Đặt việc có thể làm tiếp trước phần tổng kết. */
 .dashboard .welcome { display:grid; grid-template-columns:minmax(0,1fr) auto auto; align-items:center; gap:clamp(20px,3.5vw,54px); margin:0 0 26px; }
 .journal-greeting { min-width:0; }
-.journal-greeting p { display:flex; align-items:center; gap:8px; color:var(--txt-3); font-size:.89rem; }
+.journal-greeting p { display:flex; align-items:center; flex-wrap:wrap; gap:8px; color:var(--txt-3); font-size:.89rem; }
+.journal-greeting p [data-current-date] { color:var(--txt-2); }
+.journal-greeting p [data-current-clock] { color:var(--mint); font-variant-numeric:tabular-nums; font-weight:600; letter-spacing:.02em; }
+.greeting-separator { color:var(--line-2); }
+
 .journal-greeting h1 { font-size:clamp(1.65rem,2.42vw,2.1rem); font-weight:600; letter-spacing:-.045em; line-height:1.25; margin:7px 0 0; }
 .dashboard .welcome dl { margin:0; display:flex; align-items:center; gap:clamp(20px,3vw,44px); }
 .dashboard .welcome dl > div { min-width:0; }

@@ -108,6 +108,21 @@ async function visit(browser, engine, [width, height]) {
     }
     await register('anh', '12A1', 'Nguyễn Trần Minh Anh');
     await check('home', true);
+    const clock = await page.evaluate(() => {
+      const now = new Date();
+      const date = new Intl.DateTimeFormat('en-US', {timeZone:'Asia/Ho_Chi_Minh',weekday:'short'}).format(now);
+      const day = new Intl.DateTimeFormat('vi-VN', {timeZone:'Asia/Ho_Chi_Minh',day:'numeric'}).format(now);
+      const month = new Intl.DateTimeFormat('vi-VN', {timeZone:'Asia/Ho_Chi_Minh',month:'numeric'}).format(now);
+      const timeParts = new Intl.DateTimeFormat('en-US', {timeZone:'Asia/Ho_Chi_Minh',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).formatToParts(now);
+      const current = Object.fromEntries(timeParts.map(part => [part.type, part.value]));
+      return {date:`${({Sun:'Chủ nhật',Mon:'Thứ 2',Tue:'Thứ 3',Wed:'Thứ 4',Thu:'Thứ 5',Fri:'Thứ 6',Sat:'Thứ 7'})[date]}, ngày ${day} tháng ${month}`,timeSeconds:Number(current.hour)*3600+Number(current.minute)*60+Number(current.second)};
+    });
+    assert.equal(await locate('[data-current-date]').textContent(), clock.date);
+    const shownTime = (await locate('[data-current-clock]').textContent()).split(':').map(Number);
+    const shownSeconds = shownTime[0]*3600+shownTime[1]*60+shownTime[2];
+    const drift = Math.abs(shownSeconds-clock.timeSeconds);
+    assert.ok(Math.min(drift,86400-drift)<=2, `Reloj difiere más de 2 segundos: ${shownTime.join(':')}`);
+    assert.equal(await locate('[data-current-clock]').getAttribute('aria-label'), 'Giờ hiện tại');
     await locate('.week-plot').waitFor();
     await click('.journal-filter [data-view="subjects"]');
     assert.equal(await locate('.journal-filter [data-view="subjects"]').getAttribute('aria-pressed'),'true');

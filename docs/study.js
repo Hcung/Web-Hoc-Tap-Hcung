@@ -203,6 +203,17 @@ const StudyJournal = {
 function renderTracks(root) {
   const me = Accounts.current();
   if (!me) return;
+  root.__homeClockCleanup?.();
+  const clockDate = new Intl.DateTimeFormat('vi-VN', { timeZone:'Asia/Ho_Chi_Minh', day:'numeric', month:'numeric' });
+  const clockTime = new Intl.DateTimeFormat('vi-VN', { timeZone:'Asia/Ho_Chi_Minh', hour:'2-digit', minute:'2-digit', second:'2-digit', hourCycle:'h23' });
+  const clockParts = new Intl.DateTimeFormat('en-US', { timeZone:'Asia/Ho_Chi_Minh', weekday:'short' });
+  const weekday = { Sun:'Chủ nhật', Mon:'Thứ 2', Tue:'Thứ 3', Wed:'Thứ 4', Thu:'Thứ 5', Fri:'Thứ 6', Sat:'Thứ 7' };
+  const clockText = () => {
+    const now = new Date();
+    const dateParts = Object.fromEntries(clockDate.formatToParts(now).map(part => [part.type, part.value]));
+    return { date:`${weekday[clockParts.format(now)] || clockParts.format(now)}, ngày ${dateParts.day} tháng ${dateParts.month}`, time:clockTime.format(now) };
+  };
+  const stopClock = () => { if (root.__homeClockTimer) clearInterval(root.__homeClockTimer); root.__homeClockTimer = null; root.__homeClockCleanup = null; };
   const state = Progress.load();
   const subjects = TRACKS.tonghop.subjects;
   const lessons = Math.max(Number(me.lessons) || 0, Object.keys(state.lessons).length);
@@ -210,11 +221,18 @@ function renderTracks(root) {
   const bank = Data.bank();
   const valid = new Set(bank.map(q => `${q.subject}|${q.id}`));
   const wrong = Progress.wrongList().filter(w => valid.has(`${w.subject}|${w.id}`));
-  const date = new Intl.DateTimeFormat('vi-VN', { weekday:'long', day:'numeric', month:'long' }).format(new Date());
-  const welcome = el('header', 'welcome', `<div class="journal-greeting"><p>${studyIcon('calendar')}${esc(date)}</p>
+  const welcome = el('header', 'welcome', `<div class="journal-greeting"><p>${studyIcon('calendar')}<span data-current-date></span><span class="greeting-separator" aria-hidden="true">·</span><time data-current-clock aria-label="Giờ hiện tại"></time></p>
     <h1>Chào ${esc(me.display || me.username)}!</h1></div>
     <dl><div><dt>Điểm tích luỹ</dt><dd data-current-points>${currentPoints().toFixed(2)}</dd></div>
     <div><dt>Bài đã học</dt><dd>${lessons}</dd></div><div><dt>Đề đã làm</dt><dd>${papers}</dd></div></dl>`);
+  const refreshClock = () => {
+    const current = clockText();
+    welcome.querySelector('[data-current-date]').textContent = current.date;
+    welcome.querySelector('[data-current-clock]').textContent = current.time;
+  };
+  refreshClock();
+  root.__homeClockCleanup = stopClock;
+  root.__homeClockTimer = setInterval(refreshClock, 1000);
   const openProfile = el('button', 'home-profile', `Hồ sơ ${studyIcon('next')}`);
   openProfile.addEventListener('click', () => goTab('profile'));
   welcome.appendChild(openProfile);
