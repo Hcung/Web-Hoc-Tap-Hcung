@@ -196,6 +196,7 @@ function fromHash() {
  */
 function paint(push = true) {
   QuestionNav.detach();
+  Lexicon.release();
   const v = $('#view');
   v.innerHTML = '';
 
@@ -1378,261 +1379,66 @@ function finishSprint() {
 
 /* ─────────────────────────────────────────────── Tiếng Anh */
 
-const enState = { tab: 'vocab', level: '', bucket: '', topic: '', page: 0, quizLevel: '', gramGroup: '', runs:new Map() };
-
-/*
- * Tiếng Anh — bốn tầng lựa chọn, không dùng `select`.
- *
- * ## Vì sao bỏ danh sách kéo
- *
- * Người dùng phải mở một hộp, đọc năm dòng, chọn một dòng, rồi hộp đóng lại. Trên điện
- * thoại việc đó nặng hơn nhiều so với nhìn thấy cả năm lựa chọn và chạm một cái. Và một
- * danh sách kéo giấu mất thứ tự tăng dần của trình độ — thứ mà người học cần thấy để biết
- * mình đang ở đâu.
- *
- * ## Bốn tầng
- *
- *   trình độ   A2 / B1 / B2 / C1 / C2 — mỗi ô có số từ và thanh tiến độ
- *   mục         Cơ bản / Nâng cao / Tiếng thông dụng / Bản ngữ / Hay gặp trong thi
- *   chủ đề      education / society / travel…
- *   danh sách   thẻ từ, có phân trang
- *
- * Tầng "mục" là cách gom theo **độ khó thực dụng**, không phải theo CEFR thuần: người ôn
- * thi cần "hay gặp trong tốt nghiệp" hơn là "B2".
- */
-
-const EN_BUCKETS = [
-  { id: 'co-ban', name: 'Cơ bản', levels: ['A2'], tone: '#4ade80',
-    desc: 'Nền tảng: từ thông dụng nhất, dùng được ngay trong câu đơn giản.' },
-  { id: 'nang-cao', name: 'Nâng cao', levels: ['C1', 'C2'], tone: '#a78bfa',
-    desc: 'Từ học thuật và ít gặp: đọc hiểu văn bản dài, viết luận.' },
-  { id: 'thong-dung', name: 'Tiếng thông dụng', levels: ['B1', 'B2'], tone: '#60a5fa',
-    desc: 'Giao tiếp hằng ngày và công việc: phần lớn đề thi nằm ở đây.' },
-  { id: 'ban-ngu', name: 'Bản ngữ', levels: ['C1', 'C2'], tone: '#f472b6',
-    desc: 'Cách người bản ngữ thật sự dùng: collocation, thành ngữ, sắc thái.' },
-  { id: 'thi', name: 'Hay gặp trong thi', levels: [], tone: '#ffb454',
-    desc: 'Từ xuất hiện nhiều trong đề tốt nghiệp và đề cuối kỳ.' },
-];
-
-function enBucket(id) {
-  return EN_BUCKETS.find((b) => b.id === id) || null;
-}
-
-/**
- * Lọc từ vựng theo trình độ + mục + chủ đề.
- *
- * Mục "Hay gặp trong thi" không lọc theo CEFR mà theo **tần suất trong đề**: từ nào có
- * collocation (cụm đi kèm) và nằm trong chủ đề hay ra đề thì được ưu tiên. Đó là cách gần
- * đúng nhất khi ngân hàng không có nhãn "tần suất thi" riêng.
- */
-function enFilter({ level = '', bucket = '', topic = '' } = {}) {
-  let rows = Data.vocab();
-  const b = enBucket(bucket);
-
-  if (level) rows = rows.filter((w) => w.level === level);
-  if (topic) rows = rows.filter((w) => w.topic === topic);
-
-  if (b) {
-    if (b.id === 'thi') {
-      /* Chủ đề hay ra đề + có collocation = từ đáng học cho kỳ thi. */
-      const hot = new Set(['education', 'society', 'environment', 'technology', 'work']);
-      rows = rows
-        .filter((w) => hot.has(w.topic) && (w.collocations || []).length > 0)
-        .sort((a, b2) => (b2.collocations || []).length - (a.collocations || []).length);
-    } else {
-      rows = rows.filter((w) => b.levels.includes(w.level));
-    }
-  }
-
-  return rows;
-}
-
-/** Đếm từ theo từng mục, để hiện số trên nút. */
-function enBucketCounts() {
-  const out = {};
-  EN_BUCKETS.forEach((b) => { out[b.id] = enFilter({ bucket: b.id }).length; });
-  return out;
-}
+const enState = { tab:'vocab', quizLevel:'', gramGroup:'', runs:new Map() };
 
 function renderEnglish(root) {
-  root.appendChild(el('div', 'sect-title',
-    `<h2>Tiếng Anh</h2><span class="sub">${Data.vocab().length.toLocaleString('vi-VN')} từ A2–C2 · ${Data.grammar().length} câu ngữ pháp</span>`));
-
-  const seg = el('div', 'seg');
-  [['vocab', 'Từ vựng'], ['quiz', 'Kiểm tra từ'], ['grammar', 'Ngữ pháp']].forEach(([id, label]) => {
-    const b = el('button', 'seg-b' + (enState.tab === id ? ' active' : ''), label);
-    b.dataset.english = id;
-    b.setAttribute('aria-pressed', String(enState.tab === id));
-    b.addEventListener('click', () => { enState.tab = id; paint(); });
-    seg.appendChild(b);
-  });
-  root.appendChild(seg);
-
-  if (enState.tab === 'vocab') return enVocab(root);
-  if (enState.tab === 'quiz') return enQuiz(root);
-  return enGrammar(root);
-}
-
-function enVocab(root) {
-  const all = Data.vocab();
-  const counts = enBucketCounts();
-
-  /* ── tầng 1: trình độ ── */
-  root.appendChild(el('div', 'pick-head', 'Trình độ'));
-  const lvRow = el('div', 'pick-row');
-
-  const lvCount = {};
-  all.forEach((w) => { lvCount[w.level] = (lvCount[w.level] || 0) + 1; });
-  const levels = [['', 'Tất cả', all.length], ...['A2', 'B1', 'B2', 'C1', 'C2']
-    .map((x) => [x, x, lvCount[x] || 0])];
-
-  levels.forEach(([val, label, n]) => {
-    const b = el('button', 'pick' + (enState.level === val ? ' on' : ''));
-    b.innerHTML = `<b>${esc(label)}</b><span>${n} từ</span>`;
-    b.addEventListener('click', () => {
-      enState.level = val;
-      enState.topic = enState.bucket = '';
-      enState.page = 0;
-      paint(false);
-    });
-    lvRow.appendChild(b);
-  });
-  root.appendChild(lvRow);
-
-  /* ── tầng 2: mục — chỉ hiện khi đã chọn một trình độ ── */
-  if (enState.level) {
-    root.appendChild(el('div', 'pick-head', 'Mục trong ' + enState.level));
-    const bkRow = el('div', 'pick-row');
-
-    EN_BUCKETS.forEach((bk) => {
-      const n = enFilter({ level: enState.level, bucket: bk.id }).length;
-      const on = enState.bucket === bk.id;
-      const b = el('button', 'pick pick-lg' + (on ? ' on' : '') + (n === 0 ? ' dead' : ''));
-      b.style.setProperty('--tone', bk.tone);
-      b.innerHTML = `<b>${esc(bk.name)}</b><span>${n} từ</span>`;
-      /*
-       * Nút rỗng vẫn hiện nhưng bị khoá, kèm lời giải thích trong `title`.
-       *
-       * Ẩn hẳn thì gọn hơn, nhưng người học sẽ không biết mục đó tồn tại — và khi chuyển
-       * sang trình độ khác họ không hiểu vì sao có thêm ba nút. Hiện đủ năm, khoá ba, đọc
-       * được lý do, là cách nói thật mà vẫn giữ hình dạng ổn định.
-       */
-      b.title = n === 0
-        ? bk.name + ': không có từ nào ở trình độ ' + enState.level +
-          '. Mục này gom từ ' + (bk.levels.join(', ') || 'trình độ khác') + '.'
-        : bk.desc;
-      b.disabled = n === 0;
-      b.addEventListener('click', () => {
-        enState.bucket = on ? '' : bk.id;
-        enState.topic = '';
-        enState.page = 0;
-        paint(false);
-      });
-      bkRow.appendChild(b);
-    });
-
-    /* nút bỏ lọc mục, để quay lại xem cả trình độ */
-    const clr = el('button', 'pick pick-sm' + (enState.bucket ? '' : ' on'), 'Mọi mục');
-    clr.addEventListener('click', () => { enState.bucket = ''; enState.page = 0; paint(false); });
-    bkRow.appendChild(clr);
-
-    root.appendChild(bkRow);
-
-    const desc = enBucket(enState.bucket);
-    if (desc) {
-      const note = el('p', 'tiny');
-      note.style.cssText = 'margin:-4px 0 12px;color:var(--txt-3)';
-      note.textContent = desc.desc;
-      root.appendChild(note);
+  const heading = el('header','word-header', `<div><h1>Tiếng Anh</h1><p>${Data.vocab().length} từ A2–C1 · ${Data.grammar().length} câu ngữ pháp</p></div>
+    ${Lexicon.meterHTML}`);
+  root.appendChild(heading);
+  const tabs = Lexicon.segments([['vocab','Từ vựng'],['quiz','Kiểm tra từ'],['grammar','Ngữ pháp']], enState.tab, 'Chế độ tiếng Anh', key => {
+    enState.tab = key;
+    if (key === 'quiz') enState.quizLevel = Lexicon.context().level;
+    if (key === 'vocab' && panel.dataset.mode === 'quiz') {
+      const state = Lexicon.context();
+      if (state.level !== enState.quizLevel) { state.page=0; state.selected=''; }
+      state.level = enState.quizLevel;
     }
+    history.pushState(null,'',hashOf());
+    showMode();
+  }, 'english');
+  tabs.classList.add('english-modes');
+  root.appendChild(tabs);
+  const panel = el('div','word-mode-panel');
+  root.appendChild(panel);
+  function showMode() {
+    QuestionNav.detach(); Lexicon.release();
+    panel.replaceChildren();
+    panel.dataset.mode = enState.tab;
+    const meter = $('.word-meter',heading);
+    meter.hidden = enState.tab === 'grammar';
+    if (enState.tab === 'vocab') return Lexicon.mount(panel);
+    if (enState.tab === 'quiz') return enQuiz(panel);
+    enGrammar(panel);
   }
-
-  /* ── tầng 3: chủ đề ── */
-  root.appendChild(el('div', 'pick-head', 'Chủ đề'));
-  const tpRow = el('div', 'pick-row');
-
-  const tCount = {};
-  enFilter({ level: enState.level, bucket: enState.bucket })
-    .forEach((w) => { tCount[w.topic] = (tCount[w.topic] || 0) + 1; });
-  const topics = [...new Set(all.map((w) => w.topic))].sort();
-
-  const allBtn = el('button', 'pick pick-sm' + (enState.topic ? '' : ' on'), 'Tất cả');
-  allBtn.addEventListener('click', () => { enState.topic = ''; enState.page = 0; paint(false); });
-  tpRow.appendChild(allBtn);
-
-  topics.forEach((x) => {
-    const n = tCount[x] || 0;
-    const b = el('button', 'pick pick-sm' + (enState.topic === x ? ' on' : '') + (n === 0 ? ' dead' : ''));
-    b.innerHTML = `${esc(enLabel(x))}<span>${n}</span>`;
-    b.disabled = n === 0;
-    b.addEventListener('click', () => { enState.topic = x; enState.page = 0; paint(false); });
-    tpRow.appendChild(b);
-  });
-  root.appendChild(tpRow);
-
-  /* ── tầng 4: danh sách ── */
-  const rows = enFilter(enState);
-  const per = 40;
-  const total = rows.length;
-  const maxPage = Math.max(0, Math.ceil(total / per) - 1);
-  if (enState.page > maxPage) enState.page = maxPage;
-  const page = rows.slice(enState.page * per, (enState.page + 1) * per);
-
-  const head = el('div', 'sect-title list-head');
-  head.style.marginTop = '18px';
-  head.innerHTML = `<h2>${total} từ</h2>
-    <span class="sub">${enState.page + 1} / ${maxPage + 1}</span>`;
-  root.appendChild(head);
-
-  if (!total) {
-    root.appendChild(el('div', 'empty',
-      '<h3>Không có từ nào khớp</h3><p>Thử bỏ một bộ lọc — mục và chủ đề cộng lại có thể rỗng.</p>'));
-    return;
-  }
-
-  const grid = el('div', 'vocab-grid');
-  page.forEach((w) => {
-    const c = el('div', 'vocab');
-    c.innerHTML = `
-      <div class="vocab-top"><b>${esc(w.word)}</b><span class="badge">${esc(w.level)}</span></div>
-      <div class="vocab-ipa">${esc(w.ipa)} <span class="tiny">${esc(enLabel(w.pos))}</span></div>
-      <div class="vocab-mean">${esc(w.meaning)}</div>
-      ${w.collocations?.length
-        ? `<div class="vocab-coll">${w.collocations.map((x) => `<span>${esc(x)}</span>`).join('')}</div>` : ''}
-      <p class="vocab-ex">${esc(w.example)}</p>`;
-    grid.appendChild(c);
-  });
-  root.appendChild(grid);
-
-  const act = el('div', 'q-actions');
-  if (enState.page > 0) {
-    const prev = el('button', 'btn ghost', '← Trước');
-    prev.addEventListener('click', () => { enState.page -= 1; paint(false); window.scrollTo({ top: 0 }); });
-    act.appendChild(prev);
-  }
-  if (enState.page < maxPage) {
-    const next = el('button', 'btn ghost', 'Sau →');
-    next.addEventListener('click', () => { enState.page += 1; paint(false); window.scrollTo({ top: 0 }); });
-    act.appendChild(next);
-  }
-  root.appendChild(act);
+  showMode();
 }
 
 function enQuiz(root) {
   const all = Data.vocab();
-  const levels = ['', 'A2', 'B1', 'B2', 'C1', 'C2'];
-  const level = enState.quizLevel;
-  const pool = level ? all.filter(w => w.level === level) : all;
-  englishFilters(root, levels.map(key => [key, key || 'Tất cả', key ? all.filter(w => w.level === key).length : all.length]), 'quizLevel');
-  const run = englishRun('quiz', level, pool, (word, seed) => makeVocabQuiz(word, pool, seed));
-  QuestionNav.mount(root, run, drawEnglish);
+  const picker = Lexicon.levelPicker(enState.quizLevel, level => {
+    enState.quizLevel = level;
+    const state = Lexicon.context();
+    state.level = level; state.page=0; state.selected='';
+    history.replaceState(null,'',hashOf());
+    draw();
+  });
+  const stage = el('div','word-quiz');
+  root.append(picker,stage);
+  function draw() {
+    QuestionNav.detach(); Lexicon.stop(); stage.replaceChildren();
+    const level = enState.quizLevel;
+    const pool = level ? all.filter(w => w.level === level) : all;
+    Lexicon.meter($('#view'),pool);
+    const run = englishRun('quiz', level, pool, (word, seed) => makeVocabQuiz(word, pool, seed));
+    QuestionNav.mount(stage,run,drawEnglish);
+  }
+  draw();
 }
 
 function englishFilters(root, options, key) {
   const row = el('div', 'pick-row english-filters');
-  const vocab = key === 'quizLevel';
   row.setAttribute('role', 'group');
-  row.setAttribute('aria-label', vocab ? 'Trình độ từ vựng' : 'Nhóm ngữ pháp');
+  row.setAttribute('aria-label', 'Nhóm ngữ pháp');
   for (const [value, label, count] of options) {
     const on = enState[key] === value;
     const b = el('button', 'pick pick-sm' + (on ? ' on' : ''), `${esc(label)}<span>${count}</span>`);
@@ -1665,11 +1471,16 @@ function drawEnglish(host, run, update) {
     <div class="stem${vocab ? ' quiz-word' : ''}">${esc(q.word || q.stem)}</div>
     ${vocab ? `<p class="tiny quiz-ipa">${esc(q.ipa)}</p>` : ''}`;
   host.appendChild(card);
+  if (vocab) {
+    Lexicon.stop();
+    $('.q-top',card).appendChild(Lexicon.saveButton(q));
+    $('.quiz-ipa',card).appendChild(Lexicon.speaker(q.word));
+  }
   const choices = q.shell === 'error' ? q.parts : q.options;
   function showAnswer(fresh) {
     const { state, value } = run.current;
     const ok = state === 'seen' ? null : state === 'right';
-    $$('button,input',card).forEach(node => { node.disabled = true; });
+    $$('.opt,.short-in,.q-actions button',card).forEach(node => { node.disabled = true; });
     for (const option of $$('.opt',card)) {
       const key = option.dataset.answer;
       option.setAttribute('aria-pressed', String(key === value));
@@ -1678,6 +1489,7 @@ function drawEnglish(host, run, update) {
     }
     const fb = Practice.feedback(q, value, ok);
     card.appendChild(fb);
+    if (vocab && q.pattern) fb.appendChild(el('p','word-quiz-pattern',`<b>Cách dùng:</b> ${esc(q.pattern)}`));
     if (fresh && ok) awardEnglish(q, vocab ? 'vocab' : 'grammar', fb);
     update();
   }
@@ -1720,7 +1532,7 @@ function drawEnglish(host, run, update) {
   if (run.checked) showAnswer(false);
 }
 
-/* ═══════════════════════════════════════════════════ điểm Tiếng Anh ══
+  // Kiểm tra từ và ngữ pháp dùng chung điểm, tối đa 40 mục đúng mới mỗi ngày.
 
 /**
  * Điểm mastery cho một câu Tiếng Anh trả lời đúng.
@@ -1738,7 +1550,7 @@ function drawEnglish(host, run, update) {
  * thấy mình tiến bộ, và mục này lại bị bỏ.
  *
  * Chọn **0,05 mỗi câu đúng**, có trần **2,00 điểm/ngày** cho cả ba mục Tiếng Anh. Con số
- * đó tương đương 20 câu đúng — đủ để một buổi học thật có ý nghĩa, không đủ để leo bảng
+ * đó tương đương 40 câu đúng — đủ để một buổi học thật có ý nghĩa, không đủ để leo bảng
  * bằng cách bấm liên tục. Trần tính riêng cho Tiếng Anh để không ăn vào hạn mức 400 điểm
  * của đề thi.
  *
@@ -1783,12 +1595,13 @@ const EN_LABEL = {
   word: 'từ loại',
 
   /* dạng bài */
-  gap: 'điền khống',
+  gap: 'điền khuyết',
   mcq: 'trắc nghiệm',
   error: 'tìm lỗi sai',
   transform: 'viết lại câu',
 
   /* chủ đề từ vựng */
+  daily: 'đời sống',
   culture: 'văn hoá',
   education: 'giáo dục',
   environment: 'môi trường',
@@ -1869,14 +1682,21 @@ function awardEnglish(item, kind, feedbackNode) {
 
 function makeVocabQuiz(word, pool, seed) {
   // Sinh các lựa chọn theo mã lượt và số câu. Quay lại hoặc làm lại vẫn đúng từ, đúng thứ tự A–D.
+  // Chọn nghĩa khác cùng từ loại khi đủ dữ liệu. Không đặt hai phương án có chung nét nghĩa.
   const meanings = [word.meaning];
-  const seen = new Set([word.meaning.trim().toLowerCase()]);
+  const glosses = text => text.toLowerCase().replace(/\([^)]*\)/g,'').split(/[,;]/).map(x => x.trim()).filter(Boolean);
+  const used = new Set(glosses(word.meaning));
   const roll = QuestionRun.random(seed);
   const start = Math.floor(roll() * pool.length);
-  for (let i=0; i<pool.length && meanings.length < 4; i++) {
-    const value = pool[(start+i)%pool.length].meaning;
-    const key = value.trim().toLowerCase();
-    if (!seen.has(key)) { meanings.push(value); seen.add(key); }
+  for (const samePos of [true,false]) {
+    for (let i=0; i<pool.length && meanings.length < 4; i++) {
+      const other = pool[(start+i)%pool.length];
+      if ((other.pos === word.pos) !== samePos || other.word === word.word) continue;
+      const parts = glosses(other.meaning);
+      if (!parts.length || parts.some(part=>used.has(part))) continue;
+      meanings.push(other.meaning);
+      for (const part of parts) used.add(part);
+    }
   }
   const shuffled = QuestionRun.shuffle(meanings, seed ^ 0x47103);
   const options = Object.fromEntries(shuffled.map((value,i) => ['ABCD'[i],value]));
@@ -2669,7 +2489,8 @@ function resetSessionView() {
   lastPoints = null;
   Feedback.reset();
   enState.runs.clear();
-  Object.assign(enState, { tab:'vocab', quizLevel:'', gramGroup:'', page:0, level:'', topic:'', bucket:'' });
+  Lexicon.release(); Lexicon.state = null;
+  Object.assign(enState, { tab:'vocab', quizLevel:'', gramGroup:'' });
   $('#view').replaceChildren();
   $('#toasts').replaceChildren();
   $('#points-chip').textContent = '0.00';

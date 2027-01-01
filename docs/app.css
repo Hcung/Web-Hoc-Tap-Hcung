@@ -1078,36 +1078,6 @@ body.gated .aurora {
 .row.silver { background: color-mix(in oklab, #c9d4e3 6%, var(--surface)); }
 .row.bronze { background: color-mix(in oklab, #e0a877 6%, var(--surface)); }
 
-/* ── từ vựng ────────────────────────────────────────────────── */
-
-.vocab-grid { display: grid; gap: 9px; grid-template-columns: 1fr; }
-@media (min-width: 620px) { .vocab-grid { grid-template-columns: repeat(2, 1fr); } }
-@media (min-width: 980px) { .vocab-grid { grid-template-columns: repeat(3, 1fr); } }
-
-.vocab {
-  display: grid; gap: 3px; padding: 12px 13px;
-  border: 1px solid var(--line); border-radius: var(--r); background: var(--surface);
-  transition: border-color var(--dur-fast) var(--ease-in-out),
-              transform var(--dur-fast) var(--ease-out-expo);
-  animation: cardIn var(--dur-base) var(--ease-out-expo) backwards;
-}
-@media (hover: hover) and (pointer: fine) {
-  .vocab:hover { border-color: var(--line-2); transform: translateY(-2px); }
-}
-.vocab-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.vocab-top b { font-size: 1.0938rem; }
-.vocab-ipa { font-size: 1rem; color: var(--blue); font-family: ui-monospace, monospace; }
-.vocab-mean { font-size: 1rem; color: var(--txt-2); line-height: 1.45; }
-.vocab-coll { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 2px; }
-.vocab-coll span {
-  font-size: 1rem; padding: 1px 6px; border-radius: var(--r-sm);
-  background: rgba(255, 255, 255, .06); color: var(--txt-3);
-}
-.vocab-ex {
-  font-size: 1rem; line-height: 1.5; color: var(--txt-3);
-  margin-top: 4px; padding-top: 7px; border-top: 1px solid var(--line); font-style: italic;
-}
-
 .quiz-word {
   font-size: 1.75rem; font-weight: 700; letter-spacing: -0.02em; text-align: center;
   padding: 6px 0 2px;
@@ -1700,13 +1670,6 @@ body.modded { overflow: hidden; }
 .row { padding: 0.75rem 0.9rem; gap: 0.75rem; }
 .row-av { width: 32px; height: 32px; font-size: 1rem; }
 .row-rank { width: 28px; font-size: 1rem; }
-
-.vocab { padding: 0.9rem 1rem; gap: 0.3rem; }
-.vocab-top b { font-size: 1.125rem; }
-.vocab-mean { font-size: 1.0625rem; }
-.vocab-ex { font-size: 1rem; line-height: 1.6; }
-.vocab-coll span { font-size: 1rem; }
-.vocab-ipa { font-size: 1rem; }
 
 .card-h h3 { font-size: 1.125rem; }
 .sect-title h2 { font-size: 1.5rem; letter-spacing: -0.02em; }

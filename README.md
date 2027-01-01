@@ -9,6 +9,7 @@ Node.js 22 trở lên. Không cần cài phụ thuộc để chạy, build hay k
 ```powershell
 npm.cmd start          # http://127.0.0.1:8787/ và /admin/
 npm.cmd run check      # kiểm mã, liên kết, chỉ mục và các test trong test/
+npm.cmd run vocab      # kiểm tra nguồn và xuất lại riêng bộ từ vựng
 npm.cmd run build      # tạo dist/site/ chỉ gồm tài nguyên web công khai
 npm.cmd run export     # xuất thử từ JSON gốc vào dist/from-source/data/
 ```
@@ -25,7 +26,7 @@ Trên Windows cũng có `./run.bat` và `./run.ps1` với các lệnh con `check
 - **Chữa bài:** xem ngay đáp án và một ý giải thích ngắn nếu nguồn có; mở chi tiết để xem nguyên câu, các lựa chọn và lời giải đầy đủ. Câu đúng/sai chỉ rõ từng ý sai hay bỏ trống. Không tự sinh lời giải khi nguồn không cung cấp.
 - **Luyện tập:** chọn bài, ôn cả chương, xem lại câu sai, làm đề có sẵn hoặc tạo đề ngẫu nhiên. Một bản nháp gần nhất cho mỗi tài khoản trong trình duyệt, có thể tiếp tục, bỏ hoặc xác nhận thay thế. Kết quả lọc theo đúng, sai và chưa làm đủ. In A4 bằng hộp thoại của trình duyệt.
 - **Đấu trường:** 10 câu trong 4 phút. Điểm tốc độ của lượt đấu và điểm tích luỹ là hai thang khác nhau.
-- **Tiếng Anh:** từ vựng theo cấp độ, chủ đề; kiểm tra từ và ngữ pháp.
+- **Tiếng Anh:** tra từ Anh–Việt không dấu, lọc A2–C1 theo chủ đề và từ loại, nghe phát âm nếu máy có giọng tiếng Anh, lưu từ, ôn thẻ, kiểm tra từ và ngữ pháp. Trạng thái tự đánh giá thuộc hồ sơ trên máy và không tự cộng điểm thi đua.
 - **Vinh danh:** lớp mình, toàn bộ học sinh và xếp hạng các lớp. Chọn lớp để xem thành viên, chọn người để xem thẻ công khai. Tìm tên/lớp giữ nguyên hạng gốc và hiển thị tổng con riêng. Nút Làm mới lấy lại số liệu.
 - **Hồ sơ:** bấm *Xem hồ sơ* ở trang học hoặc trong menu tài khoản. Có hạng lớp và toàn bộ, điểm, số bài/đề, bài tốt nhất, tiến độ theo môn và hoạt động gần đây. Màu đại diện, giới thiệu và mục tiêu chỉ lưu trên trình duyệt theo tài khoản. Không đưa các trường riêng này vào hồ sơ công khai.
 
@@ -56,8 +57,16 @@ Tài khoản trực tuyến lấy điểm **đã xác nhận** từ API. Lịch 
 
 Tổng cộng theo đơn vị 0,01 điểm. Thứ tự: điểm giảm dần, ít bài hơn, rồi tên theo tiếng Việt. API danh sách giới hạn 500 hạng; khi chạm ngưỡng, dùng thống kê lớp nếu đủ, nếu không ghi rõ tổng của phần hiển thị. Mất mạng thì hiển thị thời điểm của bản lưu cùng phạm vi nếu có. Danh sách rỗng hợp lệ không bị thay bằng bản cũ.
 
+## Từ vựng và nguồn
+
+Đây là **tuyển tập** dùng cho luyện tập, không phải toàn bộ các từ của từng bậc. Mỗi mục được đối chiếu theo **đầu từ + từ loại** với [CEFR-J Wordlist 1.5](https://github.com/openlanguageprofiles/olp-en-cefrj/blob/d4e45b75b38f27b30dfc5c44d8c571aec7e7092f/cefrj-vocabulary-profile-1.5.csv) (A2–B2, Yukio Tono, Tokyo University of Foreign Studies) hoặc [Octanove 1.0](https://github.com/openlanguageprofiles/olp-en-cefrj/blob/d4e45b75b38f27b30dfc5c44d8c571aec7e7092f/octanove-vocabulary-profile-c1c2-1.0.csv) (chỉ C1). Không dùng tần suất để đoán bậc. Nếu cùng cặp có nhiều mức khác nhau thì không đưa vào. Nguồn gán bậc theo từ loại chứ không đảm bảo cùng một bậc cho từng nghĩa riêng lẻ.
+
+IPA Mỹ chọn từ [ipa-dict](https://github.com/open-dict-data/ipa-dict/blob/972cd67dd5f96bc5660e28070cde26e3928abcd7/data/en_US.txt) dựa trên CMUdict. Nghĩa tiếng Việt, chủ đề, câu ví dụ và cấu trúc do dự án biên tập; liên kết Cambridge để tra thêm, không phải nguồn cho mọi lời dịch. `V` là động từ nguyên thể, `V-ing` là dạng thêm -ing. Xem [nguồn và giấy phép](docs/assets/vocabulary-sources.txt). Bộ từ chuyển soạn dùng CC BY-SA 4.0; giấy phép MIT của mã nguồn không thay thế điều khoản dữ liệu.
+
+Chỉnh `data/vocab.json` rồi chạy `npm run vocab`. Bộ kiểm tra dùng hai CSV tham chiếu và trích đoạn IPA tại `data/lexicon/`, không cần truy cập mạng. `npm run build` sẽ dừng nếu bản dành cho học sinh không khớp bản đã đối chiếu.
+
 ## Dữ liệu và vận hành
 
-Bản biên tập ở `docs/data/` có 1.008 câu luyện tập, 376 đề với 11.672 câu, 1.881 từ và 806 câu ngữ pháp khi kiểm tra lần này. `data/` là nguồn thô khác phiên bản. **Không chép đè bản biên tập bằng thư mục xuất thử** nếu chưa đối chiếu nhãn học kỳ, hình và các mục đã lọc.
+Bản biên tập ở `docs/data/` có 1.008 câu luyện tập, 376 đề với 11.672 câu, 895 từ (289 A2, 331 B1, 174 B2, 101 C1) và 806 câu ngữ pháp khi kiểm tra lần này. Riêng `data/vocab.json` là nguồn mới của sổ từ. Các tệp khác ở `data/` là nguồn thô khác phiên bản. **Không chép đè bản biên tập bằng thư mục xuất thử** nếu chưa đối chiếu nhãn học kỳ, hình và các mục đã lọc.
 
 Xem [Cách chạy và triển khai](CACH_CHAY.md). Giấy phép MIT.

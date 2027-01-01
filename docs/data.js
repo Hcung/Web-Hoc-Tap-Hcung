@@ -6,7 +6,7 @@
 
   Ba nhóm dữ liệu:
     window.BANK          1.095 câu luyện tập (nạp sẵn)
-    window.VOCAB        1.969 từ A2–C2   (nạp sẵn)
+    window.VOCAB        từ A2–C1 có nguồn, loại từ và phiên âm (nạp sẵn)
     window.GRAMMAR        806 câu ngữ pháp (nạp sẵn)
     window.EXAM_INDEX     376 đề, chỉ metadata (nạp sẵn)
     window.EXAM_PART      câu hỏi của một môn, nạp khi cần

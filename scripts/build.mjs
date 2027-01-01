@@ -5,11 +5,13 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Script } from 'node:vm';
 import assert from 'node:assert/strict';
+import { compileVocabulary } from './vocabulary.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const docs = join(root, 'docs');
 const read = path => readFile(join(docs, path), 'utf8');
 const manifest = new Set(['index.html']);
+console.log('CEFR:', await compileVocabulary());
 async function checkScript(file) {
   const source = await readFile(join(root, file), 'utf8');
   new Script(source, { filename: file });

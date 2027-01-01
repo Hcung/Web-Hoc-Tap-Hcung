@@ -1,6 +1,12 @@
 /* Trang học và các thành phần dùng chung. Không có bản sao của ngân hàng câu hỏi. */
 'use strict';
 const STUDY_ICONS = {
+  audio: '<path d="M3 9h4l5-4v14l-5-4H3zM16 8a6 6 0 0 1 0 8M19 5a10 10 0 0 1 0 14"/>',
+  audioStop: '<rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/>',
+  cards: '<path d="m6 6-3 1a2 2 0 0 0-1 2l3 11a2 2 0 0 0 2 1.5l10-2"/><rect x="7" y="3" width="14" height="13" rx="2"/><path d="M11 7h6m-6 4h3"/>',
+  bookmark: '<path d="M6 4.5C6 3.7 6.7 3 7.5 3h9c.8 0 1.5.7 1.5 1.5V21l-6-4-6 4z"/>',
+  saved: '<path d="m5 12 5 5L20 6"/>',
+  external: '<path d="M14 4h6v6m0-6L10 14M11 5H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-5"/>',
   eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>',
   hide: '<path d="M3 3l18 18M10 5q7-1 12 7l-3 4M6 6q-3 3-4 6 7 11 15 5m-7-7 4 4"/>',
   user: '<circle cx="12" cy="7.5" r="4"/><path d="M4 21v-2a8 6 0 0 1 16 0v2"/>',
