@@ -149,6 +149,10 @@ function goTab(tab) {
 
 function hashOf() {
   if (Nav.tab === 'library') return Revision.url();
+  if (Nav.tab === 'english' && enState.tab !== 'vocab') {
+    const group = enState.tab === 'quiz' ? enState.quizLevel : enState.gramGroup;
+    return '#english/' + enState.tab + (group ? '/' + encodeURIComponent(group) : '');
+  }
   if (Nav.tab !== 'home') return '#' + Nav.tab;
   const p = ['#' + (Nav.track || 'home')];
   if (Nav.subject) p.push(Nav.subject);
@@ -167,6 +171,11 @@ function fromHash() {
 
   if (TABS.includes(first)) {
     if (first === 'library') Revision.route(subject, stage);
+    if (first === 'english') {
+      enState.tab = ['quiz', 'grammar'].includes(subject) ? subject : 'vocab';
+      if (subject === 'quiz') enState.quizLevel = Data.vocab().some(w => w.level === stage) ? stage : '';
+      if (subject === 'grammar') enState.gramGroup = Data.grammar().some(g => g.group === stage) ? stage : '';
+    }
     Nav.tab = first;
     Nav.track = '';
     Nav.subject = '';
@@ -186,6 +195,7 @@ function fromHash() {
  * lộ trình; tab Học mới đi theo ba tầng khối → môn → bước.
  */
 function paint(push = true) {
+  QuestionNav.detach();
   const v = $('#view');
   v.innerHTML = '';
 
@@ -370,31 +380,12 @@ function renderSubject(root) {
  * bấm, và nó đưa về đúng chỗ cũ.
  */
 function renderLessonFocus(root, subj, stage) {
-  const me = State.question;
-
-  const head = el('div', 'focus-head');
-  const back = el('button', 'btn ghost sm', stage === 'lesson' ? 'Danh sách bài' : 'Danh sách chương');
+  const head = el('div','focus-head');
+  const back = el('button','btn ghost sm', stage === 'lesson' ? 'Danh sách bài' : 'Danh sách chương');
   back.addEventListener('click', closeLesson);
-  head.appendChild(back);
-
-  const queue = State.reviewQueue;
-  const title = el('span', 'focus-title');
-  title.textContent = queue
-    ? `${State.wrongMode ? 'Ôn câu sai' : me.topic} · ${queue.index + 1}/${queue.items.length}`
-    : me.topic || sname(subj);
-  head.appendChild(title);
-
-  if (!queue || queue.index + 1 < queue.items.length) {
-    const next = el('button', 'btn sm', queue ? 'Câu tiếp' : 'Câu khác');
-    next.addEventListener('click', () => queue ? advanceReview() : openLesson(subj, me.topic));
-    head.appendChild(next);
-  }
+  head.append(back, el('span','focus-title',esc(State.wrongMode ? 'Ôn câu sai' : State.question.topic || sname(subj))));
   root.appendChild(head);
-
-  const card = el('section', 'card');
-  card.id = 'q-card';
-  root.appendChild(card);
-  renderQuestion(card, me);
+  QuestionNav.mount(root, State.reviewQueue, renderQuestion, { onEnd:advanceReview });
 }
 
 function renderStagePicker(box) {
@@ -471,43 +462,35 @@ function closeLesson() {
   paint(false);
 }
 
-function showLessonQuestion(q) {
-  State.question = q;
-  State.answered = false;
-  State.started = Date.now();
+function beginLesson(run, wrongMode) {
+  State.wrongMode = wrongMode;
+  State.reviewQueue = run;
+  State.question = run.question;
+  State.answered = run.checked;
   paint(false);
 }
 
 function openWrongReview(subj) {
   const items = reviewQuestions(subj);
   if (!items.length) { toast('Không còn câu sai trong phần này.', 'ok'); return; }
-  // Chốt một lượt. Câu sai lại vẫn ở trong sổ, không quay vòng vô hạn ở lượt này.
-  State.wrongMode = true;
-  State.reviewQueue = { items, index: 0, correct: 0 };
-  showLessonQuestion(items[0]);
+  beginLesson(new QuestionRun(items), true);
 }
 
 function advanceReview() {
-  const queue = State.reviewQueue;
-  if (!queue) return;
-  if (++queue.index < queue.items.length) return showLessonQuestion(queue.items[queue.index]);
+  const run = State.reviewQueue;
+  if (!run) return;
+  if (run.move(run.index + 1)) return beginLesson(run, State.wrongMode);
   const remaining = State.wrongMode ? reviewQuestions(State.question.subject).length : 0;
-  toast(`Đúng ${queue.correct}/${queue.items.length} câu.` + (remaining ? ` Còn ${remaining} câu cần ôn.` : ''), 'ok');
+  toast(`Đúng ${run.correct}/${run.items.length} câu.` + (remaining ? ` Còn ${remaining} câu cần ôn.` : ''), 'ok');
   closeLesson();
 }
 
 function openLesson(subj, topic) {
   const term = TRACKS[Nav.track]?.term || '';
-  const items = Data.questionsFor(subj, term).filter((q) => q.topic?.trim() === topic.trim());
+  const items = Data.questionsFor(subj, term).filter(q => q.topic?.trim() === topic.trim());
   if (!items.length) { toast('Bài này chưa có câu cho học kỳ đang chọn', 'bad'); return; }
-  State.wrongMode = false;
-  if (Nav.stage === 'chapter') {
-    State.reviewQueue = { items, index: 0, correct: 0 };
-    return showLessonQuestion(items[0]);
-  }
-  State.reviewQueue = null;
-  const pool = items.length > 1 ? items.filter((q) => q.id !== State.question?.id) : items;
-  showLessonQuestion(pool[Math.floor(Math.random() * pool.length)]);
+  const scope = `${Nav.track}:${Nav.stage}:${subj}:${topic.trim()}`;
+  beginLesson(new QuestionRun(items, { scope }), false);
 }
 
   /*
@@ -579,126 +562,82 @@ function openLesson(subj, topic) {
     }
   }
 
-function renderQuestion(card, q) {
-  const label = { mcq: 'Trắc nghiệm', true_false: 'Đúng / Sai', short_answer: 'Trả lời ngắn' }[q.type] || q.type;
-  card.innerHTML = `
-    <div class="q-top">
-      <span class="badge acc">${esc(sname(q.subject))}</span>
-      <span class="badge">${esc(label)}</span>
-      ${q.topic ? `<span class="badge">${esc(String(q.topic).slice(0, 28))}</span>` : ''}
-      <span class="q-timer" id="q-timer">0s</span>
-    </div>`;
-
-  const stem = el('div', 'stem');
-  stem.textContent = q.stem;
-  card.appendChild(stem);
-
-  /* Hình của câu hỏi. Đặt trên các lựa chọn vì đề đọc theo thứ tự: đề → hình → đáp án.
-     `figure` là HTML đã dựng sẵn từ bộ sinh ngân hàng: <svg> nhúng thẳng, hoặc <img>
-     trỏ vào docs/fig/. */
-  mountFigure(card, q);
-
-  if (q.type === 'mcq') {
-    const opts = el('div', 'opts');
-    Object.keys(q.options || {}).sort().forEach((k) => {
-      const b = el('button', 'opt');
-      b.innerHTML = `<span class="opt-key">${esc(k)}</span>`;
-      const t = el('span', 'opt-txt');
-      t.textContent = q.options[k];
-      b.appendChild(t);
-      b.addEventListener('click', () => answer(k));
-      opts.appendChild(b);
-    });
-    card.appendChild(opts);
-  } else if (q.type === 'true_false') {
-    const list = el('div', 'tf-list');
-    const marks = {};
-    (q.statements || []).forEach((s) => {
-      const row = el('div', 'tf-row');
-      const t = el('span', 'itxt');
-      t.innerHTML = `<b>${esc(s.key)})</b> `;
-      const body = document.createElement('span');
-      body.textContent = s.text;
-      t.appendChild(body);
-      row.appendChild(t);
-      const tg = el('div', 'tf-toggle');
-      ['D', 'S'].forEach((v) => {
-        const b = el('button', 'tf-b');
-        b.textContent = v === 'D' ? 'Đúng' : 'Sai';
-        b.setAttribute('aria-pressed', 'false');
-        b.setAttribute('aria-label', `Ý ${s.key}: ${b.textContent}`);
-        b.addEventListener('click', () => {
-          marks[s.key] = v === 'D' ? 'Đ' : 'S';
-          $$('.tf-b', tg).forEach((n) => {
-            n.classList.toggle('on', n === b);
-            n.setAttribute('aria-pressed', String(n === b));
-          });
-        });
-        tg.appendChild(b);
-      });
-      row.appendChild(tg);
-      list.appendChild(row);
-    });
-    card.appendChild(list);
-    const act = el('div', 'q-actions');
-    const goBtn = el('button', 'btn primary', 'Trả lời');
-    goBtn.addEventListener('click', () => {
-      const order = (q.statements || []).map((s) => marks[s.key] || '?');
-      if (order.some((x) => x === '?')) { toast('Chọn đủ 4 mệnh đề', 'bad'); return; }
-      answer(order.join(''));
-    });
-    act.appendChild(goBtn);
-    card.appendChild(act);
-  } else {
-    const inp = el('input', 'short-in');
-    inp.placeholder = 'Nhập đáp án…';
-    inp.type = 'text';
-    inp.inputMode = 'text';
-    inp.setAttribute('aria-label', 'Đáp án câu hỏi');
-    card.appendChild(inp);
-    const act = el('div', 'q-actions');
-    const goBtn = el('button', 'btn primary', 'Trả lời');
-    goBtn.addEventListener('click', () => {
-      if (!inp.value.trim()) { toast('Chưa nhập đáp án', 'bad'); return; }
-      answer(inp.value.trim());
-    });
-    inp.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) goBtn.click(); });
-    act.appendChild(goBtn);
-    card.appendChild(act);
-  }
-
-  typeset(card);
-
+function renderQuestion(host, run, update) {
+  const q = run.question;
+  State.question = q;
+  State.answered = run.checked;
+  State.started = Date.now();
   clearInterval(window.__qt);
-  window.__qt = setInterval(() => {
-    const t = $('#q-timer');
-    if (!t || State.answered) { clearInterval(window.__qt); return; }
-    t.textContent = Math.round((Date.now() - State.started) / 1000) + 's';
-  }, 500);
+  const card = renderPaperQuestion(q, run.index, run.current?.value, value => {
+    if (!card.isConnected || run.checked || State.question !== q) return;
+    if (q.type === 'mcq') answer(value);
+    else { run.draft(value); update(); }
+  });
+  card.id = 'q-card';
+  card.className = 'card';
+  const top = $('.pq-top',card);
+  top.className = 'q-top';
+  top.firstElementChild.textContent = sname(q.subject);
+  const timer = el('span','q-timer');
+  timer.id = 'q-timer';
+  top.appendChild(timer);
+  host.appendChild(card);
+  if (q.type !== 'mcq') {
+    const actions = el('div','q-actions');
+    const submit = el('button','btn primary','Kiểm tra đáp án');
+    const input = $('.short-in',card);
+    submit.addEventListener('click', () => {
+      const value = run.current?.value || '';
+      if (!Grade.answered(q, value)) {
+        toast(input ? 'Chưa nhập đáp án' : 'Chọn đủ 4 mệnh đề', 'bad');
+        input?.focus();
+        return;
+      }
+      answer(value);
+    });
+    input?.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) submit.click(); });
+    actions.appendChild(submit);
+    card.appendChild(actions);
+  }
+  if (run.checked) {
+    timer.textContent = run.current.elapsed + 's';
+    lessonFeedback(card, q, run.current.value, run.current.state === 'right');
+  } else {
+    timer.textContent = '0s';
+    window.__qt = setInterval(() => {
+      if (!card.isConnected || State.answered) { clearInterval(window.__qt); return; }
+      timer.textContent = Math.floor((Date.now()-State.started)/1000) + 's';
+    },1000);
+  }
+}
+
+function lessonFeedback(card, q, given, ok) {
+  $$('button, input', card).forEach(n => { n.disabled = true; });
+  if (q.type === 'mcq') {
+    for (const n of $$('.opt', card)) {
+      const k = $('.opt-key', n).textContent.trim();
+      n.classList.remove('picked');
+      n.setAttribute('aria-pressed', String(k === given));
+      if (k === Grade.letter(q.answer)) n.classList.add('right');
+      else if (k === given) n.classList.add('wrong');
+    }
+  }
+  const fb = Practice.feedback(q, given, ok);
+  card.appendChild(fb);
+  return fb;
 }
 
 function answer(given) {
   if (State.answered || !State.question) return;
+  const q = State.question;
+  const ok = Grade.check(q.type, q.answer, given);
+  const run = State.reviewQueue;
+  if (run && !run.finish(given, ok, Math.floor((Date.now() - State.started) / 1000))) return;
   if (typeof Accounts !== 'undefined' && Accounts.touch) Accounts.touch();
   State.answered = true;
   clearInterval(window.__qt);
-
-  const q = State.question;
-  const ok = Grade.check(q.type, q.answer, given);
-  const card = $('#q-card');
-  $$('button, input', card).forEach((n) => { n.disabled = true; });
-  if (ok && State.reviewQueue) State.reviewQueue.correct += 1;
-
-  if (q.type === 'mcq') {
-    $$('.opt', card).forEach((n) => {
-      const k = $('.opt-key', n).textContent.trim();
-      if (k === Grade.letter(q.answer)) n.classList.add('right');
-      else if (k === given) n.classList.add('wrong');
-    });
-  }
-
-  const fb = Practice.feedback(q, given, ok);
-  card.appendChild(fb);
+  const fb = lessonFeedback($('#q-card'), q, given, ok);
+  QuestionNav.active?.update();
 
   const got = Progress.finishLesson(q.subject, q.topic, ok);
   /* Sổ câu sai: ghi khi sai, gỡ khi đã làm đúng lại. Không ghi gì cho câu làm đúng
@@ -716,22 +655,6 @@ function answer(given) {
       value: got,
     });
   }
-
-  const act = el('div', 'q-actions');
-  if (State.reviewQueue) {
-    const { items, index } = State.reviewQueue;
-    const next = el('button', 'btn primary', index + 1 < items.length ? 'Câu tiếp theo' : 'Kết thúc lượt ôn');
-    next.addEventListener('click', advanceReview);
-    act.appendChild(next);
-  } else {
-    const next = el('button', 'btn primary', 'Câu khác cùng bài');
-    next.addEventListener('click', () => openLesson(q.subject, q.topic));
-    act.appendChild(next);
-  }
-  const other = el('button', 'btn ghost', State.reviewQueue ? 'Thoát lượt ôn' : 'Bài khác');
-  other.addEventListener('click', closeLesson);
-  act.appendChild(other);
-  card.appendChild(act);
 
   paintPoints(fb);
 }
@@ -1009,17 +932,59 @@ function startExam(paper, draft = null) {
     Proctor.signals.automation ||= !!draft.signals?.automation;
   }
   State.exam = { paper, answers, started: draft?.started || Date.now(), track: paper.revision ? 'library' : Nav.track,
-    owner: Progress.storageKey(), saved: !!draft };
+    owner: Progress.storageKey(), saved: !!draft,
+    index: draft?.currentIndex ?? (draft ? Math.max(0, paper.questions.findIndex(q => !Grade.answered(q, answers[q.id]))) : 0) };
   saveExamDraft(!draft);
   paint();
-  if (draft) goToQuestion(Math.max(0, paper.questions.findIndex((q) => !Grade.answered(q, answers[q.id]))));
 }
 
 function goToQuestion(index) {
-  const item = document.getElementById('exam-q-' + index);
-  if (!item) return;
-  item.focus({ preventScroll: true });
-  item.scrollIntoView({ block: 'start', behavior: 'auto' });
+  const nav = QuestionNav.active;
+  if (!nav || !nav.root.isConnected) return;
+  if (!nav.move(index)) nav.focus();
+}
+
+// Khi thi chỉ ghi nhận đã trả lời hay chưa, không tiết lộ đúng/sai trước khi nộp.
+function mountPaperNavigation(host, attempt, questions, answers, count, isLive, persist) {
+  const run = new QuestionRun(questions);
+  run.index = attempt.index || 0;
+  function mark(i) {
+    const q = questions[i];
+    const value = answers[q.id];
+    if (!value) run.records.delete(i);
+    else run.records.set(i, { state:Grade.answered(q,value) ? 'answered' : 'draft', value });
+  }
+  function label() {
+    const n = run.count('answered');
+    count.textContent = `${n}/${questions.length} câu`;
+    count.setAttribute('aria-label', `Đã trả lời ${n}/${questions.length} câu. ` + (n === questions.length ? 'Về câu đầu' : 'Đến câu chưa trả lời'));
+  }
+  questions.forEach((_,i) => mark(i));
+  label();
+  count.addEventListener('click', () => {
+    const first = questions.findIndex((_, i) => run.records.get(i)?.state !== 'answered');
+    goToQuestion(Math.max(0, first));
+  });
+  QuestionNav.mount(host,run,(slot, state, update) => {
+    const i = state.index, q = questions[i];
+    const body = el('div','paper-body');
+    const card = renderPaperQuestion(q, i, answers[q.id], value => {
+      if (!body.isConnected || !isLive() || i !== state.index) return;
+      answers[q.id] = value;
+      mark(i); label(); update(); persist?.();
+    });
+    body.appendChild(card);
+    slot.appendChild(body);
+  }, {
+    paper:true,
+    onMove(i) { attempt.index = i; persist?.(); },
+    onRetry(i) {
+      if (!isLive()) return false;
+      delete answers[questions[i].id];
+      mark(i); label(); persist?.();
+      return true;
+    },
+  });
 }
 
 // Chung một bộ điều khiển cho đề, đề khôi phục và đấu trường.
@@ -1084,7 +1049,7 @@ function renderPaperQuestion(q, i, value, record) {
     inp.type = 'text';
     inp.setAttribute('aria-label', `Đáp án câu ${i + 1}`);
     inp.value = value || '';
-    inp.addEventListener('input', () => record(inp.value.trim()));
+    inp.addEventListener('input', () => record(inp.value));
     item.appendChild(inp);
   }
   typeset(item);
@@ -1131,45 +1096,10 @@ function renderExamPaper(box) {
     });
   }
 
-  const nav = el('details', 'exam-nav');
-  const summary = el('summary');
-  const numbers = el('div', 'pick-row');
-  nav.append(summary, numbers);
-  box.appendChild(nav);
   const count = el('button', 'submit-count');
   count.id = 'live-count';
-  const done = qs.map((q) => Grade.answered(q, answers[q.id]));
-  const buttons = [];
-  function updateCount() {
-    const n = done.filter(Boolean).length;
-    count.textContent = `${n}/${qs.length} câu`;
-    const action = n === qs.length ? 'Về câu đầu' : 'Đến câu chưa trả lời';
-    count.title = action;
-    count.setAttribute('aria-label', `Đã trả lời ${n}/${qs.length} câu. ${action}`);
-    summary.textContent = `Danh sách câu · ${n === qs.length ? 'Đã làm đủ' : 'Còn ' + (qs.length - n) + ' câu'}`;
-  }
-  function mark(i) {
-    buttons[i].classList.toggle('on', done[i]);
-    buttons[i].setAttribute('aria-label', `Câu ${i + 1}, ${done[i] ? 'đã trả lời' : 'chưa trả lời'}`);
-  }
-  count.addEventListener('click', () => goToQuestion(Math.max(0, done.indexOf(false))));
-  const body = el('div', 'paper-body');
-  qs.forEach((q, i) => {
-    const number = el('button', 'pick pick-sm', String(i + 1));
-    number.addEventListener('click', () => { nav.open = false; goToQuestion(i); });
-    numbers.appendChild(number);
-    buttons.push(number);
-    mark(i);
-    body.appendChild(renderPaperQuestion(q, i, answers[q.id], (value) => {
-      if (State.exam !== exam) return;
-      answers[q.id] = value;
-      const complete = Grade.answered(q, value);
-      if (done[i] !== complete) { done[i] = complete; mark(i); updateCount(); }
-      saveExamDraft();
-    }));
-  });
-  updateCount();
-  box.appendChild(body);
+  mountPaperNavigation(box, exam, qs, answers, count,
+    () => State.exam === exam && exam.owner === Progress.storageKey(), () => saveExamDraft());
 
   const foot = el('div', 'paper-submit');
   foot.appendChild(el('span', 'tiny', 'Bấm bộ đếm để đến câu chưa trả lời.'));
@@ -1210,6 +1140,7 @@ function submitExam(btn) {
   btn.disabled = true;
   clearInterval(window.__et);
   const ai = Proctor.flagged();
+  QuestionNav.detach();
   const paid = Progress.load().papers[paper.id]?.paid;
   const { outOf10, deducted } = paper.practiceOnly ? { outOf10:round2(raw), deducted:0 } : Progress.recordPaper(
     paper.id, paper.subject, paper.tier, raw, ai, paper.title,
@@ -1246,7 +1177,9 @@ function submitExam(btn) {
   again.addEventListener('click', () => paint(false));
   const board = el('button', 'btn', 'Bảng vinh danh');
   board.addEventListener('click', () => goTab('board'));
-  act.append(again, board);
+  const repeat = el('button','btn','Làm lại đề');
+  repeat.addEventListener('click', () => startExam(paper));
+  act.append(again, repeat, board);
   root.appendChild(act);
   window.scrollTo({ top: 0, behavior: 'auto' });
   paintPoints(head);
@@ -1358,23 +1291,13 @@ function renderSprint(root) {
     <span class="spacer"></span><span class="q-timer" id="sprint-timer">${fmtTime(s.seconds)}</span></div>`;
   root.appendChild(head);
 
-  const body = el('div', 'paper-body');
-  const count = el('span', 'submit-count');
-  const updateCount = () => {
-    const n = s.questions.filter((q) => Grade.answered(q, State.sprintAnswers[q.id])).length;
-    count.textContent = `${n}/${s.questions.length} câu`;
-  };
+  const count = el('button', 'submit-count');
   const secondsLeft = () => Math.ceil(s.seconds - (Date.now() - State.sprintStarted) / 1000);
-  s.questions.forEach((q, i) => {
-    body.appendChild(renderPaperQuestion(q, i, State.sprintAnswers[q.id], (value) => {
-      if (State.sprint !== s) return;
-      if (secondsLeft() <= 0) { finishSprint(); return; }
-      State.sprintAnswers[q.id] = value;
-      updateCount();
-    }));
+  mountPaperNavigation(root, s, s.questions, State.sprintAnswers, count, () => {
+    if (State.sprint !== s || s.owner !== Progress.storageKey()) return false;
+    if (secondsLeft() <= 0) { finishSprint(); return false; }
+    return true;
   });
-  root.appendChild(body);
-  updateCount();
   const foot = el('div', 'paper-submit');
   foot.appendChild(count);
   const stop = el('button', 'btn ghost', 'Bỏ lượt');
@@ -1400,6 +1323,7 @@ function finishSprint() {
   const s = State.sprint;
   if (!s || s.owner !== Progress.storageKey()) return;
   const elapsed = Math.max(0, Math.min(s.seconds, Math.round((Date.now() - State.sprintStarted) / 1000)));
+  QuestionNav.detach();
   const { raw: outOf10, correct, detail } = Grade.paper(s.questions, State.sprintAnswers);
   const wrong = detail.length - correct;
   const base = outOf10 * 10;
@@ -1454,7 +1378,7 @@ function finishSprint() {
 
 /* ─────────────────────────────────────────────── Tiếng Anh */
 
-const enState = { tab: 'vocab', level: '', bucket: '', topic: '', page: 0, quiz: null, quizLevel: '', picked: null, gram: null, gramGroup: '' };
+const enState = { tab: 'vocab', level: '', bucket: '', topic: '', page: 0, quizLevel: '', gramGroup: '', runs:new Map() };
 
 /*
  * Tiếng Anh — bốn tầng lựa chọn, không dùng `select`.
@@ -1537,7 +1461,9 @@ function renderEnglish(root) {
   const seg = el('div', 'seg');
   [['vocab', 'Từ vựng'], ['quiz', 'Kiểm tra từ'], ['grammar', 'Ngữ pháp']].forEach(([id, label]) => {
     const b = el('button', 'seg-b' + (enState.tab === id ? ' active' : ''), label);
-    b.addEventListener('click', () => { enState.tab = id; paint(false); });
+    b.dataset.english = id;
+    b.setAttribute('aria-pressed', String(enState.tab === id));
+    b.addEventListener('click', () => { enState.tab = id; paint(); });
     seg.appendChild(b);
   });
   root.appendChild(seg);
@@ -1693,82 +1619,105 @@ function enVocab(root) {
 }
 
 function enQuiz(root) {
-  /* Chọn trình độ bằng nút, cùng kiểu với tab Từ vựng — để cả tab chỉ có một cách chọn. */
-  root.appendChild(el('div', 'pick-head', 'Trình độ cho câu hỏi'));
-  const row = el('div', 'pick-row');
-
   const all = Data.vocab();
-  const c = {};
-  all.forEach((w) => { c[w.level] = (c[w.level] || 0) + 1; });
+  const levels = ['', 'A2', 'B1', 'B2', 'C1', 'C2'];
+  const level = enState.quizLevel;
+  const pool = level ? all.filter(w => w.level === level) : all;
+  englishFilters(root, levels.map(key => [key, key || 'Tất cả', key ? all.filter(w => w.level === key).length : all.length]), 'quizLevel');
+  const run = englishRun('quiz', level, pool, (word, seed) => makeVocabQuiz(word, pool, seed));
+  QuestionNav.mount(root, run, drawEnglish);
+}
 
-  const cur = enState.quizLevel || '';
-  [['', 'Tất cả', all.length], ...['A2', 'B1', 'B2', 'C1', 'C2'].map((x) => [x, x, c[x] || 0])]
-    .forEach(([val, label, n]) => {
-      const b = el('button', 'pick' + (cur === val ? ' on' : ''));
-      b.innerHTML = `<b>${esc(label)}</b><span>${n} từ</span>`;
-      b.addEventListener('click', () => {
-        enState.quizLevel = val;
-        enState.quiz = null;
-        enState.picked = null;
-        paint(false);
-      });
-      row.appendChild(b);
+function englishFilters(root, options, key) {
+  const row = el('div', 'pick-row english-filters');
+  const vocab = key === 'quizLevel';
+  row.setAttribute('role', 'group');
+  row.setAttribute('aria-label', vocab ? 'Trình độ từ vựng' : 'Nhóm ngữ pháp');
+  for (const [value, label, count] of options) {
+    const on = enState[key] === value;
+    const b = el('button', 'pick pick-sm' + (on ? ' on' : ''), `${esc(label)}<span>${count}</span>`);
+    b.dataset.filter = value;
+    b.disabled = !count;
+    b.setAttribute('aria-pressed', String(on));
+    b.addEventListener('click', () => {
+      if (enState[key] === value) return;
+      enState[key] = value;
+      paint();
     });
-  root.appendChild(row);
-
-  const act0 = el('div', 'q-actions');
-  const goBtn = el('button', 'btn primary', 'Câu mới');
-  goBtn.style.marginTop = '12px';
-  goBtn.addEventListener('click', () => {
-    enState.quiz = makeVocabQuiz(cur);
-    enState.picked = null;
-    paint(false);
-  });
-  act0.appendChild(goBtn);
-  root.appendChild(act0);
-
-  if (!enState.quiz) { enState.quiz = makeVocabQuiz(cur); enState.picked = null; }
-  const q = enState.quiz;
-
-  const card = el('section', 'card');
-  card.innerHTML = `
-    <div class="q-top"><span class="badge acc">${esc(q.level)}</span>
-      <span class="badge">${esc(enLabel(q.topic))}</span>
-      <span class="badge">${esc(enLabel(q.pos))}</span></div>
-    <div class="stem quiz-word">${esc(q.word)}</div>
-    <p class="tiny quiz-ipa">${esc(q.ipa)}</p>`;
-
-  const opts = el('div', 'opts');
-  card.appendChild(opts);
-  function showChoice(k, reward) {
-    enState.picked = k;
-    $$('.opt', opts).forEach((n) => {
-      const kk = $('.opt-key', n).textContent.trim();
-      n.disabled = true;
-      if (kk === q.answer) n.classList.add('right');
-      else if (kk === k) n.classList.add('wrong');
-    });
-    const right = k === q.answer;
-    const fb = Practice.feedback(q, k, right);
-    card.appendChild(fb);
-    if (right && reward) awardEnglish({ word: q.word }, 'vocab', fb);
-    const next = el('button', 'btn ghost', 'Từ khác');
-    next.style.marginTop = '10px';
-    next.addEventListener('click', () => {
-      enState.quiz = makeVocabQuiz(enState.quizLevel || '');
-      enState.picked = null;
-      paint(false);
-    });
-    fb.appendChild(next);
+    row.appendChild(b);
   }
-  Object.keys(q.options).sort().forEach((k) => {
-    const b = el('button', 'opt');
-    b.innerHTML = `<span class="opt-key">${esc(k)}</span><span class="opt-txt">${esc(q.options[k])}</span>`;
-    b.addEventListener('click', () => { if (!enState.picked) showChoice(k, true); });
-    opts.appendChild(b);
-  });
-  if (enState.picked) showChoice(enState.picked, false);
-  root.appendChild(card);
+  root.appendChild(row);
+}
+
+function englishRun(mode, filter, pool, make) {
+  const scope = `english:${mode}:${filter}`;
+  const key = `${Progress.storageKey()}:${scope}`;
+  if (!enState.runs.has(key)) enState.runs.set(key, new QuestionRun(pool, { scope, shuffle:true, make }));
+  return enState.runs.get(key);
+}
+
+function drawEnglish(host, run, update) {
+  const q = run.question;
+  const vocab = !!q.word;
+  const card = el('section', 'card english-card');
+  const tags = vocab ? [q.level, enLabel(q.topic), enLabel(q.pos)] : [q.point, enLabel(q.group), enLabel(q.shell)];
+  card.innerHTML = `<div class="q-top">${tags.filter(Boolean).map((text,i) => `<span class="badge${i ? '' : ' acc'}">${esc(text)}</span>`).join('')}</div>
+    <div class="stem${vocab ? ' quiz-word' : ''}">${esc(q.word || q.stem)}</div>
+    ${vocab ? `<p class="tiny quiz-ipa">${esc(q.ipa)}</p>` : ''}`;
+  host.appendChild(card);
+  const choices = q.shell === 'error' ? q.parts : q.options;
+  function showAnswer(fresh) {
+    const { state, value } = run.current;
+    const ok = state === 'seen' ? null : state === 'right';
+    $$('button,input',card).forEach(node => { node.disabled = true; });
+    for (const option of $$('.opt',card)) {
+      const key = option.dataset.answer;
+      option.setAttribute('aria-pressed', String(key === value));
+      if (key === q.answer) option.classList.add('right');
+      else if (key === value) option.classList.add('wrong');
+    }
+    const fb = Practice.feedback(q, value, ok);
+    card.appendChild(fb);
+    if (fresh && ok) awardEnglish(q, vocab ? 'vocab' : 'grammar', fb);
+    update();
+  }
+  function finish(value, ok) {
+    if (!card.isConnected || run.question !== q || !run.finish(value, ok)) return;
+    showAnswer(true);
+  }
+  if (choices) {
+    const opts = el('div', 'opts');
+    for (const [key, text] of Object.entries(choices)) {
+      const b = el('button', 'opt', `<span class="opt-key">${esc(key)}</span><span class="opt-txt">${esc(text)}</span>`);
+      b.dataset.answer = key;
+      b.setAttribute('aria-pressed', 'false');
+      b.addEventListener('click', () => finish(key, key === q.answer));
+      opts.appendChild(b);
+    }
+    card.appendChild(opts);
+  } else {
+    if (q.cue) card.appendChild(el('p', 'tiny', `Từ gợi ý: <b>${esc(q.cue)}</b>`));
+    const inp = el('input', 'short-in');
+    inp.placeholder = q.shell === 'transform' ? 'Viết lại câu…' : 'Điền vào chỗ trống…';
+    inp.autocomplete = 'off';
+    inp.spellcheck = false;
+    inp.setAttribute('aria-label', 'Câu trả lời');
+    inp.value = run.current?.value || '';
+    inp.addEventListener('input', () => { run.draft(inp.value); update(); });
+    const actions = el('div','q-actions');
+    const submit = el('button', 'btn primary', 'Kiểm tra đáp án');
+    const reveal = el('button', 'btn ghost', 'Xem đáp án');
+    submit.addEventListener('click', () => {
+      const value = inp.value.trim();
+      if (!value) { toast('Chưa nhập câu trả lời', 'bad'); inp.focus(); return; }
+      finish(value, q.shell === 'transform' ? Grade.sentence(q.answer, value) : Grade.check('short_answer', q.answer, value));
+    });
+    reveal.addEventListener('click', () => finish(inp.value, null));
+    inp.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) submit.click(); });
+    actions.append(submit, reveal);
+    card.append(inp, actions);
+  }
+  if (run.checked) showAnswer(false);
 }
 
 /* ═══════════════════════════════════════════════════ điểm Tiếng Anh ══
@@ -1918,200 +1867,29 @@ function awardEnglish(item, kind, feedbackNode) {
   return gain;
 }
 
-function makeVocabQuiz(level) {
-  const all = Data.vocab();
-  let pool = level ? all.filter((w) => w.level === level) : all;
-  if (pool.length < 4) pool = all;
-
-  const head = pool[Math.floor(Math.random() * pool.length)];
-  const chosen = [head];
-  const seen = new Set([head.meaning.toLowerCase()]);
-  let guard = 0;
-  while (chosen.length < 4 && guard < 500) {
-    guard += 1;
-    const c = pool[Math.floor(Math.random() * pool.length)];
-    const m = c.meaning.toLowerCase();
-    if (seen.has(m)) continue;
-    seen.add(m);
-    chosen.push(c);
+function makeVocabQuiz(word, pool, seed) {
+  // Sinh các lựa chọn theo mã lượt và số câu. Quay lại hoặc làm lại vẫn đúng từ, đúng thứ tự A–D.
+  const meanings = [word.meaning];
+  const seen = new Set([word.meaning.trim().toLowerCase()]);
+  const roll = QuestionRun.random(seed);
+  const start = Math.floor(roll() * pool.length);
+  for (let i=0; i<pool.length && meanings.length < 4; i++) {
+    const value = pool[(start+i)%pool.length].meaning;
+    const key = value.trim().toLowerCase();
+    if (!seen.has(key)) { meanings.push(value); seen.add(key); }
   }
-  for (let i = chosen.length - 1; i > 0; i -= 1) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [chosen[i], chosen[j]] = [chosen[j], chosen[i]];
-  }
-
-  const keys = ['A', 'B', 'C', 'D'];
-  const options = {};
-  let answer = 'A';
-  chosen.forEach((w, i) => {
-    options[keys[i]] = w.meaning;
-    if (w === head) answer = keys[i];
-  });
-
-  return { word: head.word, ipa: head.ipa, pos: head.pos, topic: head.topic,
-    level: head.level, options, answer, example: head.example, meaning: head.meaning };
+  const shuffled = QuestionRun.shuffle(meanings, seed ^ 0x47103);
+  const options = Object.fromEntries(shuffled.map((value,i) => ['ABCD'[i],value]));
+  return { ...word, answer:'ABCD'[shuffled.indexOf(word.meaning)], options };
 }
 
 function enGrammar(root) {
-  /* Nhóm ngữ pháp bằng nút — cùng kiểu với hai tab kia. */
-  root.appendChild(el('div', 'pick-head', 'Nhóm ngữ pháp'));
-  const row = el('div', 'pick-row');
-
   const all = Data.grammar().filter(grammarUsable);
-  const cnt = {};
-  all.forEach((g) => { cnt[g.group] = (cnt[g.group] || 0) + 1; });
-  const groups = [...new Set(all.map((g) => g.group))].sort();
-
-  const cur = enState.gramGroup || '';
-
-  const allBtn = el('button', 'pick pick-sm' + (cur ? '' : ' on'), 'Tất cả');
-  allBtn.innerHTML = `Tất cả<span>${all.length}</span>`;
-  allBtn.addEventListener('click', () => {
-    enState.gramGroup = '';
-    enState.gram = null;
-    paint(false);
-  });
-  row.appendChild(allBtn);
-
-  groups.forEach((g) => {
-    const b = el('button', 'pick pick-sm' + (cur === g ? ' on' : ''));
-    b.innerHTML = `${esc(enLabel(g))}<span>${cnt[g] || 0}</span>`;
-    b.addEventListener('click', () => {
-      enState.gramGroup = g;
-      enState.gram = null;
-      paint(false);
-    });
-    row.appendChild(b);
-  });
-  root.appendChild(row);
-
-  const act0 = el('div', 'q-actions');
-  const goBtn = el('button', 'btn primary', 'Câu mới');
-  goBtn.style.marginTop = '12px';
-  goBtn.addEventListener('click', () => { enState.gram = pickGrammar(cur); paint(false); });
-  act0.appendChild(goBtn);
-  root.appendChild(act0);
-
-  if (!enState.gram) enState.gram = pickGrammar(cur);
-  const g = enState.gram;
-
-  const card = el('section', 'card');
-  card.innerHTML = `
-    <div class="q-top"><span class="badge acc">${esc(g.point)}</span>
-      <span class="badge">${esc(enLabel(g.group))}</span>
-      <span class="badge">${esc(enLabel(g.shell))}</span></div>`;
-  const stem = el('div', 'stem');
-  stem.textContent = g.stem;
-  card.appendChild(stem);
-
-  const reveal = (wasRight, given = '') => {
-    const fb = Practice.feedback(g, given, wasRight);
-    card.appendChild(fb);
-    return fb;
-  };
-
-  const choices = g.shell === 'mcq' ? g.options : g.shell === 'error' ? g.parts : null;
-
-  if (choices) {
-    const opts = el('div', 'opts');
-    Object.keys(choices).sort().forEach((k) => {
-      const b = el('button', 'opt');
-      b.innerHTML = `<span class="opt-key">${esc(k)}</span>`;
-      const t = el('span', 'opt-txt');
-      t.textContent = choices[k];
-      b.appendChild(t);
-      b.addEventListener('click', () => {
-        $$('.opt', opts).forEach((n) => {
-          const kk = $('.opt-key', n).textContent.trim();
-          n.disabled = true;
-          if (kk === g.answer) n.classList.add('right');
-          else if (kk === k) n.classList.add('wrong');
-        });
-        const ok = String(k).toUpperCase() === String(g.answer).toUpperCase();
-        const fb = reveal(ok, k);
-        if (ok) awardEnglish(g, 'grammar', fb);
-      });
-      opts.appendChild(b);
-    });
-    card.appendChild(opts);
-  } else {
-    /*
-     * gap / transform: học sinh phải GÕ câu trả lời.
-     *
-     * Trước đây hai loại này chỉ có nút "Xem đáp án": bấm là thấy đáp án, không gõ gì,
-     * không được chấm, không được điểm. Đó là thẻ flashcard, không phải bài tập — và nó
-     * chiếm 403/806 câu ngữ pháp.
-     *
-     * Chấm bằng `Grade.check('short_answer', …)`: cùng bộ so khớp của đề thi (bỏ khoảng
-     * trắng thừa, không phân biệt hoa thường, chịu sai số số học). Một chỗ sửa quy tắc
-     * là mọi nơi cùng đúng.
-     */
-    if (g.cue) card.appendChild(el('p', 'tiny', `Từ gợi ý: <b>${esc(g.cue)}</b>`));
-
-    const inp = el('input', 'short-in');
-    inp.type = 'text';
-    inp.inputMode = 'text';
-    inp.placeholder = g.shell === 'transform' ? 'Viết lại câu…' : 'Điền vào chỗ trống…';
-    inp.autocomplete = 'off';
-    inp.spellcheck = false;
-    inp.setAttribute('aria-label', 'Câu trả lời');
-    card.appendChild(inp);
-
-    const act = el('div', 'q-actions');
-    const submit = el('button', 'btn primary', 'Trả lời');
-    const revealBtn = el('button', 'btn ghost', 'Xem đáp án');
-    const nextBtn = el('button', 'btn ghost', 'Câu mới');
-    nextBtn.hidden = true;
-
-    let answered = false;
-
-    const finish = () => {
-      answered = true;
-      inp.disabled = true;
-      submit.disabled = true;
-      revealBtn.disabled = true;
-      nextBtn.hidden = false;
-    };
-
-    submit.addEventListener('click', () => {
-      if (answered) return;
-      const given = inp.value.trim();
-      if (!given) { toast('Chưa nhập câu trả lời', 'bad'); inp.focus(); return; }
-      finish();
-      /* Câu viết lại chấm ở mức CÂU (`Grade.sentence`): đúng từ và đúng thứ tự, không phạt
-         vì cách đặt dấu phẩy. Câu điền chỗ trống chấm bằng `check` — ở đó dấu câu không
-         bao giờ có nghĩa. */
-      const ok = g.shell === 'transform'
-        ? Grade.sentence(g.answer, given)
-        : Grade.check('short_answer', g.answer, given);
-      const fb = reveal(ok, given);
-      if (ok) awardEnglish(g, 'grammar', fb);
-    });
-
-    inp.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) submit.click(); });
-
-    /* Bỏ cuộc vẫn xem được đáp án nhưng KHÔNG được điểm — nếu không, đây là đường tắt
-       lấy điểm mà không làm gì. */
-    revealBtn.addEventListener('click', () => {
-      if (answered) return;
-      finish();
-      reveal(null);
-    });
-
-    nextBtn.addEventListener('click', () => {
-      enState.gram = pickGrammar(enState.gramGroup || '');
-      paint(false);
-    });
-
-    act.appendChild(submit);
-    act.appendChild(revealBtn);
-    act.appendChild(nextBtn);
-    card.appendChild(act);
-
-    if (window.matchMedia?.('(hover: hover) and (pointer: fine)').matches) inp.focus({ preventScroll: true });
-  }
-
-  root.appendChild(card);
+  const groups = [...new Set(all.map(q => q.group))].sort();
+  const group = enState.gramGroup;
+  const pool = group ? all.filter(q => q.group === group) : all;
+  englishFilters(root, [['','Tất cả',all.length], ...groups.map(g => [g,enLabel(g),all.filter(q => q.group === g).length])], 'gramGroup');
+  QuestionNav.mount(root, englishRun('grammar', group, pool), drawEnglish);
 }
 
 /**
@@ -2138,13 +1916,6 @@ function grammarUsable(g) {
   }
   if (blank(g.answer)) return false;
   return true;
-}
-
-function pickGrammar(group) {
-  const all = Data.grammar().filter(grammarUsable);
-  const pool = group ? all.filter((g) => g.group === group) : all;
-  const p = pool.length ? pool : all;
-  return p[Math.floor(Math.random() * p.length)];
 }
 
 /* ─────────────────────────────────────────────── góp ý & báo lỗi */
@@ -2890,13 +2661,15 @@ function paintWho() {
 }
 
 function resetSessionView() {
+  QuestionNav.detach();
   leaveActivity();
   $('#public-profile')?.close();
   closeAccount();
   Progress.data = null;
   lastPoints = null;
   Feedback.reset();
-  Object.assign(enState, { quiz: null, picked: null, gram: null, page: 0, query: '' });
+  enState.runs.clear();
+  Object.assign(enState, { tab:'vocab', quizLevel:'', gramGroup:'', page:0, level:'', topic:'', bucket:'' });
   $('#view').replaceChildren();
   $('#toasts').replaceChildren();
   $('#points-chip').textContent = '0.00';
@@ -2989,6 +2762,7 @@ function boot() {
       if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
       else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
     }
+    QuestionNav.key(e);
     if (e.target.matches('.tabs .tab') && ['ArrowLeft', 'ArrowRight'].includes(e.key)) {
       e.preventDefault();
       const tabs = $$('.tabs .tab:not([hidden])');

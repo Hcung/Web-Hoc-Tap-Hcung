@@ -28,7 +28,7 @@ function study() {
     window: { BANK: bank, EXAM_INDEX: index, addEventListener() {} },
     document: { createElement: () => ({}), head: { appendChild: (s) => scripts.push(s) }, getElementById: () => null },
   });
-  for (const name of ['data', 'core', 'paper-a4', 'ranking', 'study', 'practice', 'app']) runInContext(file(name), sandbox, { filename: name });
+  for (const name of ['data', 'core', 'paper-a4', 'ranking', 'study', 'practice', 'question-nav', 'app']) runInContext(file(name), sandbox, { filename: name });
   const api = runInContext(`
     paint = () => {}; toast = () => {};
     ({ Grade, Progress, Proctor, Data, PaperA4, ExamDraft, Nav, State, prepareForExam, generateExam,

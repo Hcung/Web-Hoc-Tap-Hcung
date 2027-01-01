@@ -521,6 +521,7 @@ const ExamDraft = {
           || !Number.isFinite(d.updated) || !Number.isFinite(d.started)
           || !Array.isArray(d.ids) || !d.ids.length || d.ids.length !== d.total
           || new Set(d.ids).size !== d.total || !d.ids.every((id) => typeof id === 'string')
+          || (d.currentIndex != null && (!Number.isInteger(d.currentIndex) || d.currentIndex < 0 || d.currentIndex >= d.total))
           || !Number.isInteger(d.answered) || d.answered < 0 || d.answered > d.total
           || !d.answers || typeof d.answers !== 'object' || Array.isArray(d.answers)
           || (d.generated && (!Array.isArray(d.orders) || d.orders.length !== d.total
@@ -538,7 +539,7 @@ const ExamDraft = {
     const { hidden, paste, copy, automation } = Proctor.signals;
     const draft = {
       id: paper.id, title: paper.title, subject: paper.subject, track, stage: paper.tier,
-      started, updated: Date.now(), answers, generated: !!paper.generated,
+      started, updated: Date.now(), answers, generated: !!paper.generated, currentIndex: exam.index ?? 0,
       ids: paper.questions.map((q) => q.id),
       orders: paper.generated ? paper.questions.map((q) => q.optionOrder || '') : undefined,
       total: paper.questions.length,

@@ -29,6 +29,13 @@ Trên Windows cũng có `./run.bat` và `./run.ps1` với các lệnh con `check
 - **Vinh danh:** lớp mình, toàn bộ học sinh và xếp hạng các lớp. Chọn lớp để xem thành viên, chọn người để xem thẻ công khai. Tìm tên/lớp giữ nguyên hạng gốc và hiển thị tổng con riêng. Nút Làm mới lấy lại số liệu.
 - **Hồ sơ:** bấm *Xem hồ sơ* ở trang học hoặc trong menu tài khoản. Có hạng lớp và toàn bộ, điểm, số bài/đề, bài tốt nhất, tiến độ theo môn và hoạt động gần đây. Màu đại diện, giới thiệu và mục tiêu chỉ lưu trên trình duyệt theo tài khoản. Không đưa các trường riêng này vào hồ sơ công khai.
 
+## Chuyển câu và làm lại
+
+- Trong **Kiểm tra từ**, **Ngữ pháp**, bài học và đề, dùng **Câu trước** / **Câu sau**, hoặc phím ← / →. Dấu phẩy và dấu chấm cũng chuyển lùi / tới khi không nhập văn bản. Chọn số câu ở cột bên phải trên máy tính hoặc mở **Danh sách** trên điện thoại.
+- **Làm lại câu này** chỉ xoá câu đang xem. Khi luyện, có thể làm lại các câu sai hoặc đặt lại cả lượt, không xoá điểm tích luỹ. Một câu đã được thưởng không được cộng lại vì xem lại hay làm lại.
+- Mỗi nhóm từ vựng, ngữ pháp và chủ đề giữ vị trí, đáp án và phần gõ dở theo tài khoản trong tab. Đổi câu không thay thứ tự lựa chọn. Bảng số chia nhóm 20 câu để không phải cuộn qua hàng nghìn từ.
+- Lúc thi, bảng số chỉ báo mức độ hoàn thành, không báo đúng/sai. Bản nháp đề nhớ câu đang xem. Sau khi nộp, **Làm lại đề** giữ đề và thứ tự đáp án cũ; **Đề khác** trở về danh sách.
+
 ## Đăng nhập
 
 Đăng ký bằng tên 3–24 ký tự chữ thường không dấu, số hoặc gạch dưới; xác nhận mật khẩu, tên hiển thị 2–24 ký tự và lớp (ví dụ `12A1`). Khi trực tuyến, học sinh cần chờ thầy duyệt rồi mới đăng nhập được. Khi máy chủ không trả lời, **Thử lại** để kết nối với lớp, hoặc chủ động chọn tài khoản riêng trên máy. Điểm và bộ ôn của lớp không được gộp vào tài khoản riêng.
