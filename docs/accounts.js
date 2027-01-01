@@ -436,14 +436,14 @@ const Accounts = {
    * Nếu id đổi mỗi lần gọi thì mất mạng rồi thử lại sẽ cộng hai lần, và học sinh được
    * điểm miễn phí vì wifi kém.
    */
-  async pushProgress({ events, lessons, papers, best }) {
+  async pushProgress({ events, lessons, papers, best, results }) {
     const token = this.token();
     if (this.offline || !token) return null;
     try {
       const res = await this.request('/progress', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-account-token': token },
-        body: JSON.stringify({ events: events || [], lessons, papers, best }),
+        body: JSON.stringify({ events: events || [], lessons, papers, best, results }),
       });
       const { data } = res;
       if (this.token() !== token) return null;

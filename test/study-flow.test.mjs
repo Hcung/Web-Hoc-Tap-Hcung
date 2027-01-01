@@ -307,7 +307,7 @@ test('mastery, sprint and English points match stable outbound events and are no
   sandbox.Accounts.pushProgress = async (payload) => {
     batch.push(payload);
     account.points = 7.3;
-    return { points: account.points };
+    return { points: account.points, resultsAcknowledged: payload.results.map(r => r.id) };
   };
   await ServerSync.flush();
   assert.equal(batch.length, 1);

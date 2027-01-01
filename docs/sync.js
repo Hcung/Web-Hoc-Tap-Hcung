@@ -49,6 +49,9 @@ const ServerSync = {
         subject: String(event.subject || ''), value: Number(event.value) || 0 };
       q.push(row);
     }
+    if (extra?.result && !row.results?.some(r => r.id === extra.result.id)) {
+      (row.results ||= []).push({ ...extra.result, title:String(extra.result.title || 'Bài kiểm tra').slice(0,180), kind:row.kind, subject:row.subject });
+    }
     if (Number.isFinite(extra?.best)) row.best = Math.max(row.best || 0, extra.best);
     this.save(key, q);
     this.schedule();
@@ -66,31 +69,36 @@ const ServerSync = {
 
   async _sendBatch() {
     const key = this.key();
-    const batch = this.queue(key).slice(0, this.BATCH_SIZE).map(e => ({ ...e }));
+    const batch = this.queue(key).slice(0, this.BATCH_SIZE).map(e => ({ ...e, results:[...(e.results || [])] }));
     if (!batch.length) return;
-    let accepted = false;
+    let batchComplete = false;
     try {
       const state = Progress.state('');
       const best = Math.max(...batch.map(e => e.best || 0));
+      const results = batch.flatMap(e=>e.results).slice(0,this.BATCH_SIZE);
       const out = await Accounts.pushProgress({
-        events: batch.map(({ best, ...event }) => event),
+        events: batch.map(({ best, results, ...event }) => event), results,
         lessons: state.lessons, papers: state.papers, best: best || undefined,
       });
       if (!out) return;
-      accepted = true;
+      // Máy chủ cũ chỉ xác nhận điểm. Không xoá lượt chưa được xác nhận hoặc chưa gửi.
+      const ack = new Set(Array.isArray(out.resultsAcknowledged) ? out.resultsAcknowledged : []);
+      const delivered = new Set(results.filter(r => ack.has(r.id)).map(r => r.id));
+      batchComplete = results.every(r => delivered.has(r.id));
       const sent = new Map(batch.map(e => [e.id, e]));
       const keep = this.queue(key).filter(e => {
         const old = sent.get(e.id);
         if (!old) return true;
         // Bài làm lại có thể đạt điểm cao hơn khi lô trước đang gửi.
-        if ((e.best || 0) > (old.best || 0)) { e.value = 0; return true; }
+        if (e.results) e.results = e.results.filter(r=>!delivered.has(r.id));
+        if (e.results?.length || (e.best || 0) > (old.best || 0)) { e.value = 0; return true; }
         return false;
       });
       this.save(key, keep);
       if (this.key() === key) this.onConfirmed?.();
     } finally {
-      // Giữ nguyên lô lỗi đến khi có mạng, quay lại tab hoặc người học bấm thử lại.
-      if ((accepted || this.key() !== key) && this.queue().length) this.schedule();
+      // Không tự lặp khi máy chủ chưa xác nhận hết kết quả trong lô.
+      if ((batchComplete || this.key() !== key) && this.queue().length) this.schedule();
     }
   },
 

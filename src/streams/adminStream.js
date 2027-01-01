@@ -87,7 +87,7 @@ export function createAdminStream({
       return reply(await classesPending);
     }
 
-    if (name === "stats" && get) return reply(await stats());
+    if (name === "stats" && get) return reply({...(await stats()),school:remote?.base || ''});
     if (name === "content" && get) return reply(state.read());
     if (name === "content" && post) {
       const patch = contentPatch(await readJsonBody(req));

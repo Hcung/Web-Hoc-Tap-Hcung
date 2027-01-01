@@ -112,6 +112,17 @@ function filterFiles() {
 $('#file-filter').addEventListener('input', filterFiles);
 
 function overview(stats) {
+  const admin = accountUrl(stats.school);
+  $('#classroom-links').hidden = !admin;
+  const nav = $('#school-nav');
+  nav.replaceChildren();
+  if (admin) {
+    for (const [route,label] of [['overview','Thống kê lớp'],['accounts','Học sinh'],['vocabulary','Từ vựng'],['questions','Ngân hàng'],['library','Học liệu']]) {
+      const link = el('a', label, 'btn');
+      link.href = `${admin.href}/#${route}`;
+      link.target = '_blank'; link.rel = 'noopener noreferrer'; nav.appendChild(link);
+    }
+  }
   for (const node of $$('[data-stat]')) {
     const key = node.dataset.stat;
     node.textContent = format.format(stats[key]) + (key === 'sizeMB' ? ' MB' : '');

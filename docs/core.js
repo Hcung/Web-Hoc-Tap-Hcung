@@ -541,6 +541,7 @@ const ExamDraft = {
       id: paper.id, title: paper.title, subject: paper.subject, track, stage: paper.tier,
       started, updated: Date.now(), answers, generated: !!paper.generated, currentIndex: exam.index ?? 0,
       ids: paper.questions.map((q) => q.id),
+      editions: paper.questions.some(q=>q.edition) ? paper.questions.map(q=>q.edition || 0) : undefined,
       orders: paper.generated ? paper.questions.map((q) => q.optionOrder || '') : undefined,
       total: paper.questions.length,
       answered: paper.questions.filter((q) => Grade.answered(q, answers[q.id])).length,

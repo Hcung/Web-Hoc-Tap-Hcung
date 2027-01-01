@@ -14,7 +14,7 @@ class QuestionRun {
     if (this.key) {
       let fingerprint = 0;
       for (const q of items) {
-        const mark = [q.id, q.word, q.stem, q.answer, q.meaning].join('|');
+        const mark = [q.id, q.word, q.stem, q.answer, q.meaning, q.edition].join('|');
         for (let n = 0; n < mark.length; n++) fingerprint = (Math.imul(fingerprint, 31) + mark.charCodeAt(n)) | 0;
       }
       this.version = `${items.length}:${fingerprint}`;

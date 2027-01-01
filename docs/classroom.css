@@ -1,0 +1,20 @@
+/* Cập nhật từ lớp chỉ được áp dụng giữa hai lượt học. */
+.synced-history { margin-block:22px; padding:clamp(16px,2.2vw,26px); }
+.history-head,.history-pager,.history-tabs,.history-line { display:flex; align-items:center; flex-wrap:wrap; justify-content:space-between; gap:12px; }
+.history-head h2 { font-size:1.22rem; line-height:1.4; }
+.history-head p,.history-line small,.history-pager span { display:block; font-size:.87rem; color:var(--txt-3); margin-top:4px; }
+.history-tabs { justify-content:start; background:var(--bg); border:1px solid var(--line); padding:4px; border-radius:14px; margin:18px 0; width:fit-content; max-width:100%; gap:4px; }
+.history-tabs button { border:0; border-radius:10px; padding:8px 14px; color:var(--txt-2); background:none; min-height:48px; font:inherit; font-size:.91rem; }
+.history-tabs button[aria-pressed=true] { background:#1d3a42; color:#9cead5; }
+.history-items { color:var(--txt-2); }
+.history-line { padding-block:14px; border-bottom:1px solid var(--line); flex-wrap:nowrap; }
+.history-line:last-child { border-bottom:0; }
+.history-line div { min-width:0; overflow-wrap:anywhere; }
+.history-line strong { font-size:.975rem; font-weight:500; color:var(--txt); }
+.history-line b { font-weight:600; flex:none; font-variant-numeric:tabular-nums; color:var(--ok); }
+.history-line.deducted b { color:var(--bad); }
+.history-pager { justify-content:center; margin-top:14px; }
+.class-sync { display:flex; align-items:center; gap:12px; flex-wrap:wrap; color:var(--txt-3); font-size:.86rem; margin-block:18px; }
+.class-sync .btn { font-size:.87rem; min-height:48px; }
+@media(max-width:600px) { .history-tabs { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); width:100%; } .history-tabs button { padding-inline:5px; font-size:.85rem; } .history-line b { font-size:.89rem; } }
+@media(prefers-reduced-motion:no-preference) { .history-items { animation:record-in var(--dur-fast) var(--ease-out-expo); } @keyframes record-in { from { opacity:0; transform:translateY(5px); } to { opacity:1; transform:translateY(0); } } }

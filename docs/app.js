@@ -220,6 +220,7 @@ function paint(push = true) {
   else if (tab === 'progress') renderProgress(v);
   else if (tab === 'gopy') renderFeedback(v);
   else render(v);
+  if (typeof StudyJournal !== 'undefined') StudyJournal.remember();
 
   if (push) {
     const want = hashOf();
@@ -256,7 +257,12 @@ function crumb(root, parts) {
 /* ─────────────────────────────────────────────── tầng 1: ba khối */
 
 function render(root) {
-  if (!Nav.track) return renderTracks(root);
+  if (!Nav.track) {
+    Classroom.beforeHome();
+    renderTracks(root);
+    Classroom.footer(root);
+    return;
+  }
   if (!Nav.subject) return renderSubjects(root);
   return renderSubject(root);
 }
@@ -864,11 +870,11 @@ async function restorePaper(d) {
   if (!d.generated) {
     const papers = await Data.loadPapers(d.subject);
     const paper = papers.find((p) => p.id === d.id && p.subject === d.subject && p.tier === d.stage);
-    return paper && paper.questions.length === d.total && paper.questions.every((q, i) => q.id === d.ids[i]) ? paper : null;
+    return paper && paper.questions.length === d.total && paper.questions.every((q, i) => q.id === d.ids[i] && (q.edition || 0) === (d.editions?.[i] || 0)) ? paper : null;
   }
   if (!d.id.startsWith('gen-' + d.subject + '-') || ![10, 20, 30, 40].includes(d.total)) return null;
   const bank = new Map(Data.questionsFor(d.subject).map((q) => [q.id, q]));
-  if (!d.ids.every((id) => bank.has(id))) return null;
+  if (!d.ids.every((id,i) => bank.has(id) && (bank.get(id).edition || 0)===(d.editions?.[i] || 0))) return null;
   const questions = d.ids.map((id, i) => prepareForExam(bank.get(id), false, d.orders[i]));
   return { id: d.id, title: d.title, subject: d.subject, term: 'tn', tier: d.stage,
     author: 'Tạo tự động', questions, generated: true };
@@ -1128,6 +1134,11 @@ function renderExamPaper(box) {
   tick();
 }
 
+function submissionId() {
+  // Mạng lớp có thể dùng HTTP, khi đó trình duyệt không có randomUUID.
+  return crypto.randomUUID?.() || Array.from(crypto.getRandomValues(new Uint8Array(16)), n => n.toString(16).padStart(2,'0')).join('');
+}
+
 function submitExam(btn) {
   const exam = State.exam;
   if (!exam || btn.disabled || exam.owner !== Progress.storageKey()) return;
@@ -1151,7 +1162,9 @@ function submitExam(btn) {
   if (got > 0) Progress.addBoardPoints(paper.subject, outOf10);
   if (paper.generated) Progress.reviewAnswers(detail);
   // Cùng id để làm lại chỉ cải thiện mốc mở đề, không nhận thêm điểm.
-  if (!paper.practiceOnly) ServerSync.push({ id: 'paper:' + paper.id, kind: 'paper', subject: paper.subject, value: got }, { best: st.best });
+  if (!paper.practiceOnly) ServerSync.push({ id: 'paper:' + paper.id, kind: 'paper', subject: paper.subject, value: got }, {
+    best: st.best, result: { id:submissionId(), title:paper.title, score:outOf10, correct, total:detail.length },
+  });
   ExamDraft.clear({ id: paper.id, started: exam.started });
   State.exam = null;
   document.body.classList.remove('exam-mode');
@@ -1358,14 +1371,10 @@ function finishSprint() {
 
   /* Lượt đấu cũng được tính, nhưng id có `at` nên mỗi lượt là một sự kiện riêng — cày
      đấu trường vẫn cộng điểm, đó là thiết kế của đấu trường, không phải lỗi. */
-  if (gain > 0) {
-    ServerSync.push({
-      id: 'sprint:' + s.subject + ':' + (p.sprints[p.sprints.length - 1].at || Date.now()),
-      kind: 'sprint',
-      subject: s.subject,
-      value: gain,
-    });
-  }
+  ServerSync.push({
+    id: 'sprint:' + s.subject + ':' + p.sprints.at(-1).at,
+    kind: 'sprint', subject: s.subject, value: gain,
+  }, { result: { id:submissionId(), title:`Đấu trường · ${sname(s.subject)}`, score:round2(outOf10), correct, total:detail.length } });
 
   renderReview(root, detail);
   const act = el('div', 'paper-submit');
@@ -1404,6 +1413,7 @@ function renderEnglish(root) {
     QuestionNav.detach(); Lexicon.release();
     panel.replaceChildren();
     panel.dataset.mode = enState.tab;
+    if (typeof StudyJournal !== 'undefined') StudyJournal.remember();
     const meter = $('.word-meter',heading);
     meter.hidden = enState.tab === 'grammar';
     if (enState.tab === 'vocab') return Lexicon.mount(panel);
@@ -1427,6 +1437,7 @@ function enQuiz(root) {
   function draw() {
     QuestionNav.detach(); Lexicon.stop(); stage.replaceChildren();
     const level = enState.quizLevel;
+    if (typeof StudyJournal !== 'undefined') StudyJournal.remember();
     const pool = level ? all.filter(w => w.level === level) : all;
     Lexicon.meter($('#view'),pool);
     const run = englishRun('quiz', level, pool, (word, seed) => makeVocabQuiz(word, pool, seed));
@@ -2489,6 +2500,7 @@ function resetSessionView() {
   lastPoints = null;
   Feedback.reset();
   enState.runs.clear();
+  Classroom.leave();
   Lexicon.release(); Lexicon.state = null;
   Object.assign(enState, { tab:'vocab', quizLevel:'', gramGroup:'' });
   $('#view').replaceChildren();
@@ -2510,7 +2522,10 @@ function enterSite() {
   if (bonus > 0) toast('Đăng nhập hôm nay: +' + bonus.toFixed(2) + ' điểm', 'ok');
   fromHash();
   paint();
-  if (!Accounts.offline) ServerSync.resume();
+  if (!Accounts.offline) {
+    ServerSync.resume();
+    Classroom.fetchEdits();
+  }
 }
 
 let checkingSession = false;
@@ -2530,6 +2545,7 @@ async function checkSession() {
       const changed = lastPoints !== currentPoints();
       paintPoints();
       if (changed) refreshStandings();
+      if (!Classroom.busy()) Classroom.fetchEdits();
     }
   } finally { checkingSession = false; }
 }

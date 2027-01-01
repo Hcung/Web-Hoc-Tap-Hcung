@@ -5,7 +5,7 @@
   đang chạy. Nhờ vậy trang mở được từ GitHub Pages hoặc từ file:// mà không cần server.
 
   Ba nhóm dữ liệu:
-    window.BANK          1.095 câu luyện tập (nạp sẵn)
+    window.BANK          câu luyện tập đi kèm và cập nhật từ lớp
     window.VOCAB        từ A2–C1 có nguồn, loại từ và phiên âm (nạp sẵn)
     window.GRAMMAR        806 câu ngữ pháp (nạp sẵn)
     window.EXAM_INDEX     376 đề, chỉ metadata (nạp sẵn)
@@ -33,6 +33,7 @@ const Data = {
     if (this.loaded[subject]) return this.loaded[subject];
     if (this.loading[subject]) return this.loading[subject];
 
+    const revision = this.revision;
     this.loading[subject] = new Promise((resolve, reject) => {
       const script = document.createElement('script');
       script.src = 'data/exam-' + subject + '.js';
@@ -51,11 +52,13 @@ const Data = {
           fail();
           return;
         }
-        this.loaded[subject] = papers;
-        resolve(papers);
+        if (this.revision !== revision) { fail(); return; }
+        const updated = typeof Classroom==='undefined' ? papers : Classroom.papers(papers);
+        this.loaded[subject] = updated;
+        resolve(updated);
       };
       document.head.appendChild(script);
-    }).finally(() => { delete this.loading[subject]; });
+    }).finally(() => { if (this.revision === revision) delete this.loading[subject]; });
     return this.loading[subject];
   },
 

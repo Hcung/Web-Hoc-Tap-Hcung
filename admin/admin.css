@@ -250,3 +250,11 @@ textarea { resize: vertical; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }
+
+.school-links { display:grid; gap:16px; padding:var(--space); margin-bottom:20px; border-left:3px solid var(--mint); }
+.school-links h2 { font-size:1.18rem; }
+.school-links p { font-size:.92rem; color:var(--muted); line-height:1.55; margin-top:4px; }
+.school-links nav { display:flex; gap:8px; flex-wrap:wrap; }
+.school-links a { min-height:var(--control); }
+.school-links a:first-child { background:var(--mint); color:var(--navy); border-color:transparent; }
+@media (max-width:550px) { .school-links nav { display:grid; grid-template-columns:1fr 1fr; } .school-links nav a:first-child { grid-column:1/-1; } }

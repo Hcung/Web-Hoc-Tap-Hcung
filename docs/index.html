@@ -12,11 +12,11 @@
   }
 </script>
 <meta name="color-scheme" content="dark">
-<meta name="theme-color" content="#0b1525">
+<meta name="theme-color" content="#091524">
 <title>Hcung · Web Học Tập</title>
 <meta name="description" content="Ôn thi tốt nghiệp THPT: bài giảng theo chương, đề cơ bản và nâng cao, đề tạo ngẫu nhiên, luyện từ vựng A2–C1 theo CEFR-J và Octanove, ôn ngữ pháp tiếng Anh.">
 <link rel="icon" href="assets/book.svg" type="image/svg+xml">
-<link rel="preload" as="image" href="assets/study.svg">
+<link rel="preload" as="script" href="study-scene.js">
 
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -30,6 +30,8 @@
 <link rel="stylesheet" href="revision.css">
 <link rel="stylesheet" href="question-nav.css">
 <link rel="stylesheet" href="vocabulary.css">
+<link rel="stylesheet" href="campus.css">
+<link rel="stylesheet" href="classroom.css">
 </head>
 <body class="gated">
 <noscript>Hãy bật JavaScript để đăng nhập và làm bài.</noscript>
@@ -40,7 +42,7 @@
       <span class="brand-mark" aria-hidden="true">
         <img src="assets/book.svg" width="36" height="36" alt="">
       </span>
-      <span class="brand-txt"><b>Hcung</b><i>Web Học Tập</i></span>
+      <span class="brand-txt"><b>Hcung</b><i>Sổ học tập</i></span>
     </a>
 
     <nav class="tabs" role="tablist" aria-label="Khu vực">
@@ -106,7 +108,7 @@
   </div>
 </header>
 
-<main class="wrap main" id="view"></main>
+<main class="wrap main" id="view" tabindex="-1"></main>
 
 
 <!-- ngăn kéo tài khoản: đăng nhập, đăng ký, xem hồ sơ -->
@@ -142,6 +144,7 @@
 <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" crossorigin="anonymous"></script>
 
 <script src="paper-a4.js"></script>
+<script src="study-scene.js"></script>
 <script src="study.js"></script>
 <script src="practice.js"></script>
 <script src="question-nav.js"></script>
@@ -149,6 +152,7 @@
 <script src="revision.js"></script>
 <script src="ranking.js"></script>
 <script src="profile.js"></script>
+<script src="classroom.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

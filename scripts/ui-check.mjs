@@ -85,8 +85,39 @@ async function visit(browser, engine, [width, height]) {
     await page.goto(site);
     await locate('#gate-net.warn').waitFor();
     await check('gate', true);
+    const scene = locate('.scene-art');
+    const toggle = locate('.scene-toggle');
+    const sceneStates = () => scene.evaluate(svg => svg.getAnimations({subtree:true}).map(a => a.playState));
+    assert.ok(await scene.evaluate(svg => {
+      const frame = svg.parentElement.getBoundingClientRect();
+      const art = svg.getBoundingClientRect();
+      const cat = svg.querySelector('.cat-head').getBoundingClientRect();
+      const x = cat.left + cat.width / 2, y = cat.top + cat.height / 2;
+      return art.width + 1 >= frame.width && art.height + 1 >= frame.height && x > frame.left && x < frame.right && y > frame.top && y < frame.bottom;
+    }), 'Minh họa phải phủ khung và giữ mèo trong ảnh');
+    if (width === 375 || width === 1280) {
+      assert.deepEqual(await sceneStates(), []);
+      assert.equal(await toggle.isVisible(), false);
+    } else {
+      assert.ok((await sceneStates()).includes('running'));
+      await toggle.click();
+      assert.ok((await sceneStates()).every(state => state === 'paused'));
+      assert.equal(await toggle.getAttribute('aria-label'), 'Tiếp tục chuyển động');
+      await toggle.click();
+      assert.ok((await sceneStates()).includes('running'));
+    }
     await register('anh', '12A1', 'Nguyễn Trần Minh Anh');
     await check('home', true);
+    await locate('.week-plot').waitFor();
+    await click('.journal-filter [data-view="subjects"]');
+    assert.equal(await locate('.journal-filter [data-view="subjects"]').getAttribute('aria-pressed'),'true');
+    await check('subjects-chart',full);
+    await click('.journal-filter [data-view="week"]');
+    if (full) {
+      await page.fill('.quick-study input','vat li');
+      assert.match(await locate('.quick-list .quick-item').textContent(),/Vật lí/);
+      await page.fill('.quick-study input','');
+    }
     if (width === 375 || width === 1280) {
       assert.equal(await page.evaluate(() => document.getAnimations().filter(a => a.playState === 'running').length), 0);
     }

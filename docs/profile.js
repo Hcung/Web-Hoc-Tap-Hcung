@@ -202,6 +202,7 @@ function renderProfile(root) {
   }
   grid.append(topics, history);
   root.appendChild(grid);
+  if (me.server) showLearningHistory(root,me);
 }
 
 function paintSyncState() {
@@ -226,4 +227,56 @@ function paintSyncState() {
     goal.value = score;
     goal.nextElementSibling.textContent = score >= goal.max ? 'Đã đạt mục tiêu' : `Còn ${Rankings.format(goal.max - score)} điểm`;
   }
+}
+// Lịch sử xác nhận từ máy chủ giữ riêng với lịch sử trên máy. Không dùng nó để tính lại điểm.
+'use strict';
+function showLearningHistory(root, me) {
+  const host = el('section','card synced-history');
+  host.innerHTML = `<div class="history-head"><div><h2>Sổ học tập của lớp</h2><p>Chỉ bạn và giáo viên xem được. Thời gian tính theo lúc máy chủ nhận bài.</p></div>
+    <button class="btn" data-reload>${studyIcon('reset')} Cập nhật</button></div>
+    <div class="history-tabs"><button type="button" data-log="results">Lượt nộp bài</button><button type="button" data-log="history">Biến động điểm</button></div>
+    <div class="history-items" role="status"></div>
+    <div class="history-pager"><button class="btn" data-prev>Trước</button><span></span><button class="btn" data-next>Sau</button></div>`;
+  root.appendChild(host);
+  const list = $('.history-items',host), pager = $('.history-pager',host);
+  const prev = $('[data-prev]',host), next = $('[data-next]',host), reload = $('[data-reload]',host);
+  const names = {paper:'Làm đề',sprint:'Đấu trường',english:'Tiếng Anh',lesson:'Bài học',daily_bonus:'Thưởng đăng nhập',adjustment:'Giáo viên điều chỉnh',bonus:'Điểm bổ sung'};
+  let page=0, kind='results', request=0;
+  async function load() {
+    const token = Accounts.token();
+    const sequence = ++request;
+    const current = () => sequence===request && host.isConnected && token===Accounts.token() && me.username===Accounts.current()?.username;
+    pager.hidden = true;
+    reload.disabled = true;
+    for (const b of $$('[data-log]',host)) b.setAttribute('aria-pressed',String(b.dataset.log===kind));
+    list.textContent='Đang tải sổ học tập…';
+    try {
+      const res=await Accounts.request(`/history?limit=8&offset=${page*8}`, {cache:'no-store',headers:{'x-account-token':token}});
+      if (!current()) return;
+      if (!res.ok || res.data.account?.username!==me.username || !Array.isArray(res.data[kind])) throw new Error('Chưa tải được sổ. Kiểm tra kết nối và thử lại.');
+      const results=kind==='results', rows=res.data[kind];
+      const n=results?res.data.resultsTotal:res.data.total;
+      list.replaceChildren();
+      if (!rows.length) list.textContent=results?'Chưa có lượt nộp được đồng bộ. Các bài cũ vẫn có ở lịch sử trên máy.':'Chưa ghi nhận thay đổi điểm.';
+      for (const row of rows) {
+        const when = new Date(row.at).toLocaleString('vi-VN',{hour:'2-digit',minute:'2-digit',day:'2-digit',month:'2-digit',year:'numeric'});
+        const title = results ? row.title : names[row.kind] || 'Hoạt động';
+        const detail = results ? `${row.correct}/${row.total} câu đúng` : row.reason || (row.subject && sname(row.subject));
+        const value = results ? `${Number(row.score).toFixed(2)}/10` : `${row.points>0?'+':''}${Number(row.points).toFixed(2)} điểm`;
+        const line=el('div','history-line',`<div><strong>${esc(title)}</strong><small>${esc([detail,when].filter(Boolean).join(' · '))}</small></div><b>${esc(value)}</b>`);
+        if (row.points<0) line.classList.add('deducted');
+        list.appendChild(line);
+      }
+      $('span',pager).textContent=`Trang ${page+1} / ${Math.ceil(n/8)}`;
+      prev.disabled=!page; next.disabled=results?!res.data.resultsHasMore:!res.data.hasMore;
+      pager.hidden=n<=8;
+    } catch (err) { if (current()) list.textContent=err.message; }
+    finally { if (current()) reload.disabled=false; }
+  }
+  for (const b of $$('[data-log]',host)) b.addEventListener('click',()=>{kind=b.dataset.log;page=0;load();});
+  prev.addEventListener('click',()=>{page--;load();});
+  next.addEventListener('click',()=>{page++;load();});
+  reload.addEventListener('click',()=>{page=0;load();});
+  $('.profile-score',root).addEventListener('points-changed',()=>{if(!page) load();});
+  ServerSync.flush().finally(()=>{ if (host.isConnected && !request) load(); });
 }

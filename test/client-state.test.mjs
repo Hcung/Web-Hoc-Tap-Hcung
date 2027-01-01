@@ -211,3 +211,65 @@ test('Không tự tạo tài khoản trên máy khi đăng ký trực tuyến g�
   c.fetch = async () => result(429, { retryAfterSec:24 });
   await assert.rejects(a.login('minh',fields.password), error => error.retryAfterSec === 24);
 });
+
+
+test('Mỗi lần nộp giữ mã riêng dù cùng đề, lô đang gửi không nuốt lượt làm lại', async () => {
+  const c=client(), a=c.Accounts, q=c.ServerSync;
+  a.offline=false; a.setToken('fixture'); a._cacheProfile({username:'thao',server:true});
+  const event={id:'paper:test',kind:'paper',value:.5,subject:'toan'};
+  const result={id:'first',title:'Toán',score:5,correct:1,total:2};
+  q.push(event,{result});
+  const batches=[];
+  let respond;
+  a.pushProgress = data => {batches.push(data);return new Promise(resolve=>{respond=resolve;});};
+  const sending=q.flush();
+  q.push({...event,value:0},{result:{...result,id:'second'}});
+  respond({points:1,resultsAcknowledged:['first']});await sending;
+  assert.equal(q.queue()[0].value,0);
+  assert.equal(q.queue()[0].results[0].id,'second');
+  a.pushProgress=async data=>{batches.push(data);return {points:1,resultsAcknowledged:['second']};};
+  await q.flush();
+  assert.deepEqual(batches.map(b=>b.results[0].id),['first','second']);
+  assert.deepEqual(batches.map(b=>b.events[0].value),[.5,0]);
+  assert.equal(q.queue().length,0);
+});
+
+test('Chỉ xoá kết quả máy chủ xác nhận; bản cũ không tự đẩy lại theo nhịp', async () => {
+  const c=client(), a=c.Accounts, q=c.ServerSync;
+  a.offline=false; a.setToken('fixture'); a._cacheProfile({username:'thao',server:true});
+  let schedules=0;
+  q.schedule=()=>{schedules++;};
+  const event={id:'paper:a',kind:'paper',value:.5,subject:'toan'};
+  q.push(event,{result:{id:'first',title:'Toán',score:5,correct:1,total:2}});
+  q.push(event,{result:{id:'second',title:'Toán',score:0,correct:0,total:2}});
+  schedules=0;
+  const sent=[];
+  // Bản cũ trả điểm nhưng không có danh sách xác nhận: giữ nguyên kết quả, không đoán.
+  a.pushProgress=async data=>{sent.push(data);return {points:1};};
+  await q.flush();
+  assert.deepEqual([...sent[0].results.map(r=>r.id)],['first','second']);
+  assert.deepEqual([...q.queue()[0].results.map(r=>r.id)],['first','second']);
+  assert.equal(schedules,0,'Không tự gửi lại khi máy chủ chưa xác nhận kết quả');
+  assert.equal(q.queue()[0].value,0,'Máy chủ đã nhận điểm nên lần thử lại không gửi thưởng');
+  a.pushProgress=async ()=>({points:1,resultsAcknowledged:[]});
+  await q.flush();
+  assert.equal(schedules,0);
+  assert.equal(q.queue()[0].results.length,2);
+  // Phản hồi chỉ xác nhận một mã: giữ mã còn lại để thử lại thủ công.
+  a.pushProgress=async data=>{sent.push(data);return {points:1,resultsAcknowledged:['second']};};
+  await q.flush();
+  assert.deepEqual([...sent[1].results.map(r=>r.id)],['first','second']);
+  assert.deepEqual([...q.queue()[0].results.map(r=>r.id)],['first']);
+  assert.equal(schedules,0);
+  a.pushProgress=async data=>{sent.push(data);return {points:1,resultsAcknowledged:['first']};};
+  await q.flush();
+  assert.equal(q.queue().length,0);
+  // Mất phản hồi cũng giữ nguyên cả điểm và lượt nộp.
+  q.push(event,{result:{id:'third',title:'Toán',score:2,correct:1,total:2}});
+  schedules=0;
+  a.pushProgress=async ()=>null;
+  await q.flush();
+  assert.equal(q.queue()[0].results.length,1);
+  assert.equal(q.queue()[0].value,.5);
+  assert.equal(schedules,0,'Lô lỗi chờ mạng, không tự lặp ngay');
+});
