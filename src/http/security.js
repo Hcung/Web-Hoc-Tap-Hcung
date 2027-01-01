@@ -1,25 +1,12 @@
-/**
- * CORS và các header an toàn.
- *
- * Bản gốc ở `VuaLụi.VIen/server/src/http/security.js`; giữ nguyên hình dạng, chỉ thay
- * danh sách origin cho đúng dự án này và thêm phép thử "request này có phải từ máy nhà
- * không".
- */
+import { createHmac, randomBytes } from "node:crypto";
+import { isIP } from "node:net";
 
-const DEFAULT_ORIGINS = [
+const ALLOWED = new Set([
   "https://hcung.github.io",
   "http://localhost:8787",
   "http://127.0.0.1:8787",
-];
-
-/** Origin được phép: mặc định + biến môi trường EXAM_ALLOW_ORIGINS. */
-const ALLOWED = (() => {
-  const extra = (process.env.EXAM_ALLOW_ORIGINS || "")
-    .split(",")
-    .map((s) => s.trim())
-    .filter(Boolean);
-  return new Set([...DEFAULT_ORIGINS, ...extra]);
-})();
+  ...(process.env.EXAM_ALLOW_ORIGINS || "").split(",").map((s) => s.trim()).filter(Boolean),
+]);
 
 export function setSecurityHeaders(res) {
   res.setHeader("X-Content-Type-Options", "nosniff");
@@ -29,42 +16,57 @@ export function setSecurityHeaders(res) {
   res.setHeader("X-Robots-Tag", "noindex, nofollow");
 }
 
+/** Chỉ API công khai cần CORS, bảng quản trị là ứng dụng cùng origin. */
 export function setCorsHeaders(res, req) {
-  const origin = req?.headers?.origin || "";
-
-  /* Chỉ trả origin cụ thể khi nó nằm trong danh sách. Không dùng "*" vì yêu cầu có thân
-     và cookie phiên đều không hợp với wildcard. */
-  if (origin && ALLOWED.has(origin)) {
+  const origin = req.headers.origin;
+  res.setHeader("Vary", "Origin");
+  if (ALLOWED.has(origin)) {
     res.setHeader("Access-Control-Allow-Origin", origin);
-    res.setHeader("Vary", "Origin");
     res.setHeader("Access-Control-Allow-Credentials", "true");
+    res.setHeader("Access-Control-Expose-Headers", "Retry-After");
   }
-  res.setHeader("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS");
+  res.setHeader("Access-Control-Allow-Methods", "GET, HEAD, POST, OPTIONS");
   res.setHeader("Access-Control-Allow-Headers", "Content-Type");
   res.setHeader("Access-Control-Max-Age", "86400");
 }
 
-/**
- * Request có phải từ máy này?
- *
- * cloudflared đổi `Host` thành tên miền tunnel, nên một request đi qua tunnel không thể
- * giả làm `localhost`. Kiểm tra Host là cách phân biệt chắc chắn nhất mà không cần đọc IP
- * — và không đọc IP là yêu cầu của dự án này.
- *
- * `EXAM_ADMIN_PUBLIC=1` mở bảng quản trị ra ngoài, chỉ dùng khi thật cần.
- */
-export function isLocalRequest(req) {
-  if (process.env.EXAM_ADMIN_PUBLIC === "1") return true;
-  const host = String(req?.headers?.host || "").toLowerCase();
-  const name = host.split(":")[0];
-  return name === "localhost" || name === "127.0.0.1" || name === "[::1]" || name === "::1";
+function isLoopback(address) {
+  return address === "127.0.0.1" || address === "::1" || address === "::ffff:127.0.0.1";
 }
 
-/** Địa chỉ máy gửi, để ghi log. Không lưu vào bất kỳ bảng nào. */
-export function extractClientIp(req) {
-  const xff = req?.headers?.["x-forwarded-for"];
-  if (typeof xff === "string" && xff.trim()) return xff.split(",")[0].trim();
-  const cfIp = req?.headers?.["cf-connecting-ip"];
-  if (typeof cfIp === "string" && cfIp.trim()) return cfIp.trim();
-  return req?.socket?.remoteAddress || "unknown";
+/** Host và kết nối phải cùng là cục bộ; yêu cầu qua proxy không phải từ máy thầy. */
+export function isLocalRequest(req) {
+  const host = (req.headers.host || "").toLowerCase();
+  const { origin } = req.headers;
+  if (origin && origin !== `http://${host}` && origin !== `https://${host}`) return false;
+  if (process.env.EXAM_ADMIN_PUBLIC === "1") return true;
+  if (!isLoopback(req.socket?.remoteAddress)) return false;
+  if (["forwarded", "x-forwarded-for", "x-forwarded-host", "cf-connecting-ip", "cf-ray"]
+    .some((name) => name in req.headers)) return false;
+  return /^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?$/.test(host);
+}
+
+/** Một tiến trình cục bộ, không có tài khoản: đếm theo nguồn, không ghi IP vào log/đĩa. */
+export function createWriteLimiter({ now = Date.now, windowMs = 60_000, maxClients = 4096 } = {}) {
+  const counts = new Map();
+  const salt = randomBytes(32);
+  let resetAt = 0;
+  return function retryAfter(req, admin) {
+    const time = now();
+    if (time >= resetAt) {
+      counts.clear();
+      resetAt = time + windowMs;
+    }
+    const peer = req.socket?.remoteAddress || "unknown";
+    const cf = req.headers["cf-connecting-ip"];
+    const source = isLoopback(peer) && isIP(cf) ? cf : peer;
+    const key = createHmac("sha256", salt).update(`${admin}:${source}`).digest("base64");
+    const count = counts.get(key) || 0;
+    // Cho phép gửi lại cả hàng đợi ngoại tuyến 20 góp ý trong một đợt.
+    if (count >= (admin ? 60 : 30) || (!count && counts.size >= maxClients)) {
+      return Math.max(1, Math.ceil((resetAt - time) / 1000));
+    }
+    counts.set(key, count + 1);
+    return 0;
+  };
 }

@@ -4,6 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { createRouter } from "./src/http/router.js";
+import { sendJson } from "./src/http/bodyParser.js";
 import { createStateStore } from "./src/store/stateStore.js";
 import { createFeedbackStream, createFeedbackReader } from "./src/streams/feedbackStream.js";
 import { createAdminStream } from "./src/streams/adminStream.js";
@@ -59,7 +60,7 @@ const streams = {
   admin: createAdminStream({
     state,
     docsDir: DOCS,
-    dataDir: path.join(DOCS, "data"),
+    adminDir: ADMIN,
     feedbackDir: FEEDBACK_DIR,
     listFeedback,
     stats,
@@ -72,22 +73,24 @@ const streams = {
   /** Trạng thái công khai: chỉ đọc, không có gì riêng tư. */
   async status(req, res) {
     const s = state.read();
-    res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
-    res.end(JSON.stringify({
+    sendJson(res, 200, {
       maintenance: s.maintenance,
       announcement: s.announcement,
       note: s.maintenanceNote,
-      /* Mã lớp công khai: trang cần biết mã nào hợp lệ để chặn người ngoài tự tạo tài
-         khoản. Chỉ mã, không kèm tên học sinh hay điểm. */
+      // Duy trì định dạng cho trang tĩnh cũ. Lớp hiện hành do HCUNG_API quản lý.
       classes: Object.keys(s.classes || {}),
-    }));
+    }, req);
   },
 
   static: createStaticStream({ docsDir: DOCS }),
   adminStatic: createAdminStaticStream({ adminDir: ADMIN }),
 };
 
-const server = http.createServer(createRouter(streams));
+const server = http.createServer({
+  headersTimeout: 10_000,
+  requestTimeout: 60_000,
+  keepAliveTimeout: 5_000,
+}, createRouter(streams));
 
 server.listen(PORT, HOST, () => {
   const line = "─".repeat(54);

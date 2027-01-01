@@ -91,6 +91,7 @@ html {
 
 body {
   margin: 0;
+  min-height: 100vh;
   min-height: 100dvh;
   background: var(--bg);
   color: var(--txt);
@@ -120,55 +121,6 @@ p { margin: 0; }
 @media (max-width: 560px) {
   .wrap { padding-inline: 1rem; }
   .main { padding-left: max(1rem, var(--sal)); padding-right: max(1rem, var(--sar)); }
-}
-
-/* ── nền chuyển động rất nhẹ: hai quầng sáng trôi chậm ────────
-   Thuần transform, chạy 40 giây, không đụng layout. Mục đích là làm nền
-   bớt phẳng, không phải để gây chú ý. */
-
-.aurora {
-  position: fixed;
-  inset: 0;
-  z-index: 0;
-  pointer-events: none;
-  overflow: hidden;
-}
-.aurora i {
-  position: absolute;
-  display: block;
-  border-radius: 50%;
-  /* Bỏ `filter: blur(80px)`. Ba lớp blur phủ toàn màn hình buộc GPU tính lại vùng blur
-     mỗi khung hình — đó là thứ nặng nhất trên trang. `radial-gradient` cho cùng cảm giác
-     quầng sáng mà chỉ là một lớp tô, không phải bộ lọc phải chạy lại. */
-  background-image: radial-gradient(circle at 50% 50%,
-    currentColor 0%, color-mix(in oklab, currentColor 50%, transparent) 40%,
-    transparent 72%);
-  opacity: .55;
-  will-change: transform;
-}
-.aurora i:nth-child(1) {
-  width: 46vw; height: 46vw; top: -12vw; left: -8vw;
-  color: var(--accent);
-  animation: drift1 42s var(--ease-in-out) infinite alternate;
-}
-.aurora i:nth-child(2) {
-  width: 40vw; height: 40vw; bottom: -14vw; right: -6vw;
-  color: var(--blue);
-  animation: drift2 56s var(--ease-in-out) infinite alternate;
-}
-.aurora i:nth-child(3) {
-  width: 30vw; height: 30vw; top: 40%; left: 55%;
-  color: var(--violet);
-  animation: drift3 64s var(--ease-in-out) infinite alternate;
-}
-@keyframes drift1 {
-  to { transform: translate3d(8vw, 6vh, 0) scale(1.15); }
-}
-@keyframes drift2 {
-  to { transform: translate3d(-10vw, -8vh, 0) scale(1.2); }
-}
-@keyframes drift3 {
-  to { transform: translate3d(-6vw, 10vh, 0) scale(.85); }
 }
 
 /* nội dung nằm trên nền */
@@ -203,7 +155,7 @@ p { margin: 0; }
   display: grid; place-items: center; color: var(--accent);
   transition: transform var(--dur-slow) var(--ease-spring);
 }
-.brand:hover .brand-mark { transform: rotate(-8deg) scale(1.08); }
+@media (hover: hover) and (pointer: fine) { .brand:hover .brand-mark { transform: rotate(-8deg) scale(1.08); } }
 .brand-txt { display: flex; flex-direction: column; line-height: 1.1; }
 .brand-txt b { font-size: 1.0625rem; }
 .brand-txt i { font-size: 1rem; font-style: normal; color: var(--txt-3); }
@@ -233,13 +185,6 @@ p { margin: 0; }
 .tab.active svg { opacity: 1; transform: scale(1.1); }
 .tab:active { transform: scale(.95); }
 @media (hover: hover) and (pointer: fine) { .tab:hover { color: var(--txt); } }
-.tab { animation: labelIn var(--dur-base) var(--ease-out-expo) backwards; }
-.tab:nth-child(1) { animation-delay: 10ms; }
-.tab:nth-child(2) { animation-delay: 40ms; }
-.tab:nth-child(3) { animation-delay: 70ms; }
-.tab:nth-child(4) { animation-delay: 100ms; }
-.tab:nth-child(5) { animation-delay: 130ms; }
-.tab:nth-child(6) { animation-delay: 160ms; }
 /* (đã bỏ) rule icon-only ở <=700px: ẩn chữ thì không chọn được tab */
 .topbar-right { margin-left: auto; display: flex; align-items: center; gap: 6px; }
 
@@ -388,7 +333,7 @@ p { margin: 0; }
               transform var(--dur-instant) var(--ease-out-expo);
 }
 .crumbs button:active { transform: scale(.95); }
-.crumbs button:hover { color: var(--accent); }
+@media (hover: hover) and (pointer: fine) { .crumbs button:hover { color: var(--accent); } }
 .crumbs .sep { opacity: .5; }
 .crumbs .here { color: var(--txt); }
 
@@ -423,7 +368,7 @@ p { margin: 0; }
   transform: scaleY(0); transform-origin: top;
   transition: transform var(--dur-slow) var(--ease-out-expo);
 }
-.track:hover::before { transform: scaleY(1); }
+@media (hover: hover) and (pointer: fine) { .track:hover::before { transform: scaleY(1); } }
 /* vệt sáng quét qua khi rê chuột */
 .track::after {
   content: ''; position: absolute; inset: 0;
@@ -433,7 +378,7 @@ p { margin: 0; }
   transition: transform var(--dur-slow) var(--ease-out-expo);
   pointer-events: none;
 }
-.track:hover::after { transform: translate3d(120%, 0, 0); }
+@media (hover: hover) and (pointer: fine) { .track:hover::after { transform: translate3d(120%, 0, 0); } }
 
 .track:active { transform: scale(.985); }
 .track:focus-visible { outline: 2px solid var(--tone, var(--accent)); outline-offset: 2px; }
@@ -496,7 +441,7 @@ p { margin: 0; }
   display: grid; place-items: center; font-size: 1.0625rem; font-weight: 700; flex-shrink: 0;
   transition: transform var(--dur-base) var(--ease-spring);
 }
-.subj:hover .subj-dot { transform: scale(1.1) rotate(-4deg); }
+@media (hover: hover) and (pointer: fine) { .subj:hover .subj-dot { transform: scale(1.1) rotate(-4deg); } }
 .subj-dot.sm { width: 28px; height: 28px; font-size: 1rem; }
 .subj-name { font-size: 1.0625rem; font-weight: 500; }
 .subj-meta { font-size: 1rem; color: var(--txt-3); }
@@ -569,7 +514,7 @@ p { margin: 0; }
 }
 /* Đổi `padding-left` khi hover bắt cả danh sách tính lại layout mỗi lần rê chuột.
    `transform` chỉ đụng lớp compositing — cùng cảm giác, không giật. */
-.topic-row:hover { background: rgba(255, 255, 255, .04); transform: translateX(4px); }
+@media (hover: hover) and (pointer: fine) { .topic-row:hover { background: rgba(255, 255, 255, .04); transform: translateX(4px); } }
 .topic-row:active { background: rgba(255, 255, 255, .07); }
 .topic-row .n {
   flex-shrink: 0; width: 32px; height: 32px; border-radius: var(--r-sm);
@@ -578,7 +523,7 @@ p { margin: 0; }
   transition: background var(--dur-fast) var(--ease-in-out),
               color var(--dur-fast) var(--ease-in-out);
 }
-.topic-row:hover .n { background: color-mix(in oklab, var(--accent) 22%, transparent); color: var(--accent); }
+@media (hover: hover) and (pointer: fine) { .topic-row:hover .n { background: color-mix(in oklab, var(--accent) 22%, transparent); color: var(--accent); } }
 .topic-row .txt { flex: 1; min-width: 0; }
 .topic-row .txt b { display: block; font-size: 1rem; font-weight: 500; }
 .topic-row .txt span { font-size: 1rem; color: var(--txt-3); }
@@ -586,7 +531,7 @@ p { margin: 0; }
   color: var(--txt-3); flex-shrink: 0;
   transition: transform var(--dur-fast) var(--ease-out-expo), color var(--dur-fast) var(--ease-in-out);
 }
-.topic-row:hover .arrow { color: var(--accent); transform: translateX(3px); }
+@media (hover: hover) and (pointer: fine) { .topic-row:hover .arrow { color: var(--accent); transform: translateX(3px); } }
 
 /* ── thanh tạo đề ───────────────────────────────────────────── */
 
@@ -890,7 +835,7 @@ p { margin: 0; }
 .seg-b:active { transform: scale(.95); }
 .seg-b.active { background: rgba(255, 255, 255, .1); color: var(--txt); }
 
-/* ── bộ lọc ─────────────���───────────────────────────────────── */
+/* ── bộ lọc ───────────────────────────────────────────────────── */
 
 .filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 16px; }
 
@@ -933,77 +878,9 @@ body.gated .aurora {
 }
 
 /* nền chuyển động, chỉ transform/opacity — không đụng layout */
-.gate-bg { position: absolute; inset: -20%; pointer-events: none; opacity: .55; }
-.gate-bg i {
-  position: absolute;
-  width: 54vmax; height: 54vmax;
-  border-radius: 50%;
-  will-change: transform;
-}
-.gate-bg i:nth-child(1) { background: radial-gradient(circle, #4ade8066, transparent 62%); top: -14%; left: -10%; animation: gateFloat 22s ease-in-out infinite; }
-.gate-bg i:nth-child(2) { background: radial-gradient(circle, #60a5fa55, transparent 62%); bottom: -18%; right: -12%; animation: gateFloat 27s ease-in-out infinite reverse; }
-.gate-bg i:nth-child(3) { background: radial-gradient(circle, #a78bfa44, transparent 62%); top: 32%; right: 22%; animation: gateFloat 32s ease-in-out infinite; }
-@keyframes gateFloat {
-  0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
-  50%      { transform: translate3d(4%, -3%, 0) scale(1.09); }
-}
-
-.gate-box {
-  position: relative;
-  width: 100%;
-  max-width: 372px;
-  padding: 26px 22px 20px;
-  border-radius: 16px;
-  background: rgba(16, 22, 36, .92);
-  border: 1px solid rgba(255, 255, 255, .09);
-  box-shadow: 0 24px 64px -18px rgba(0, 0, 0, .7);
-  animation: gateIn 420ms var(--ease-out-expo, cubic-bezier(.16,1,.3,1)) backwards;
-}
 @keyframes gateIn {
   from { opacity: 0; transform: translateY(14px) scale(.985); }
   to   { opacity: 1; transform: none; }
-}
-
-.gate-brand {
-  display: flex; align-items: center; gap: 9px;
-  color: var(--accent, #ffb454);
-  font-size: 1.1562rem; font-weight: 700; letter-spacing: .02em;
-  margin-bottom: 6px;
-}
-.gate-brand b { color: var(--txt, #dfe6f2); }
-
-.gate-title { font-size: 1.375rem; font-weight: 700; margin: 2px 0 6px; letter-spacing: -.01em; }
-.gate-sub { font-size: 1rem; line-height: 1.55; color: var(--txt-2, #93a0b8); margin-bottom: 18px; }
-
-.gate-seg { margin-bottom: 16px; }
-
-.gate-foot {
-  margin-top: 16px;
-  padding-top: 12px;
-  border-top: 1px solid rgba(255, 255, 255, .07);
-  font-size: 1rem;
-  color: var(--txt-3, #64718a);
-}
-.gate-foot .ok   { color: #34d399; }
-.gate-foot .warn { color: #fbbf24; }
-
-.gate-done { text-align: center; padding: 14px 6px 6px; }
-.gate-done-i { font-size: 1.75rem; line-height: 1; margin-bottom: 10px; }
-.gate-done h3 { font-size: 1.1562rem; margin-bottom: 6px; }
-.gate-done p + p { margin-top: 7px; }
-
-/* điện thoại: bỏ hiệu ứng nền cho nhẹ, giữ cổng gọn trong một màn */
-@media (max-width: 640px) {
-  .gate { padding: 16px 14px calc(16px + env(safe-area-inset-bottom, 0px)); align-items: start; }
-  .gate-bg i { filter: blur(48px); }
-  .gate-box { margin-top: 4vh; padding: 22px 18px 18px; }
-  .gate-title { font-size: 1.25rem; }
-}
-
-/* tắt chuyển động khi người dùng yêu cê */
-@media (prefers-reduced-motion: reduce) {
-  .gate-bg i { animation: none; }
-  .gate-box { animation: none; }
 }
 
 /* ═══════════════════════════════════════ nút chọn nhiều tầng ══
@@ -1179,7 +1056,7 @@ body.gated .aurora {
   background: var(--surface); font-size: 1.0625rem;
   transition: background var(--dur-fast) var(--ease-in-out);
 }
-.row:hover { background: color-mix(in oklab, var(--txt) 4%, var(--surface)); }
+@media (hover: hover) and (pointer: fine) { .row:hover { background: color-mix(in oklab, var(--txt) 4%, var(--surface)); } }
 .row.me { background: color-mix(in oklab, var(--accent) 9%, var(--surface)); }
 .row-rank { width: 24px; font-size: 1.0625rem; color: var(--txt-3); font-variant-numeric: tabular-nums; flex-shrink: 0; }
 .row-av {
@@ -1249,7 +1126,7 @@ body.gated .aurora {
   background: var(--surface); padding: 13px;
   transition: background var(--dur-fast) var(--ease-in-out);
 }
-.hero-stat:hover { background: color-mix(in oklab, var(--txt) 4%, var(--surface)); }
+@media (hover: hover) and (pointer: fine) { .hero-stat:hover { background: color-mix(in oklab, var(--txt) 4%, var(--surface)); } }
 .hero-stat b {
   display: block; font-size: 1.3125rem; letter-spacing: -0.02em;
   font-variant-numeric: tabular-nums;
@@ -1743,950 +1620,6 @@ body.modded { overflow: hidden; }
   .mod-card { animation: none; }
 }
 
-/* ══════════════════════════════════════ hiệu ứng phủ toàn trang ══
- *
- * Trước đây chỉ khối môn, khối bước và thẻ câu hỏi có hiệu ứng vào trang. Thẻ nội dung,
- * danh sách bài, bảng điểm, ô chọn, ô nhập và tiêu đề mục hiện ra đột ngột — nhìn như
- * trang không có chuyển động. Phần này phủ nốt, biên độ lớn hơn và có so le theo thứ tự.
- */
-
-@keyframes riseIn {
-  from { opacity: 0; transform: translateY(20px) scale(.985); }
-  to   { opacity: 1; transform: translateY(0) scale(1); }
-}
-@keyframes rowIn {
-  from { opacity: 0; transform: translateX(-12px); }
-  to   { opacity: 1; transform: translateX(0); }
-}
-@keyframes popIn {
-  from { opacity: 0; transform: scale(.9) translateY(8px); }
-  to   { opacity: 1; transform: scale(1) translateY(0); }
-}
-@keyframes sweepIn {
-  from { opacity: 0; transform: translateY(-10px); }
-  to   { opacity: 1; transform: translateY(0); }
-}
-@keyframes barGrow {
-  from { transform: scaleX(0); }
-  to   { transform: scaleX(1); }
-}
-
-/* ── tiêu đề mục và thẻ nội dung ───────────────────────────── */
-
-.sect-title { animation: sweepIn var(--dur-base) var(--ease-out-expo) backwards; }
-.sect-title h2 { display: inline-block; }
-.sect-title .sub { animation: fadeUp var(--dur-slow) var(--ease-out-expo) 80ms backwards; }
-
-.card { animation: riseIn var(--dur-slow) var(--ease-out-expo) backwards; }
-/* thẻ lồng trong thẻ thì vào sau, không tranh chuyển động với thẻ cha */
-.card .card { animation: fadeUp var(--dur-base) var(--ease-out-expo) 90ms backwards; }
-@media (hover: hover) and (pointer: fine) { .card:hover { border-color: var(--line-2); } }
-.card-h h3 { animation: fadeUp var(--dur-base) var(--ease-out-expo) 60ms backwards; }
-
-/* ── danh sách bài / chương: từng dòng trượt vào, so le ────── */
-
-.topic-row { animation: rowIn var(--dur-base) var(--ease-out-expo) backwards; }
-.topic-row:nth-child(1) { animation-delay: 20ms; }
-.topic-row:nth-child(2) { animation-delay: 45ms; }
-.topic-row:nth-child(3) { animation-delay: 70ms; }
-.topic-row:nth-child(4) { animation-delay: 95ms; }
-.topic-row:nth-child(5) { animation-delay: 120ms; }
-.topic-row:nth-child(6) { animation-delay: 145ms; }
-.topic-row:nth-child(7) { animation-delay: 170ms; }
-.topic-row:nth-child(8) { animation-delay: 195ms; }
-.topic-row:nth-child(n+9) { animation-delay: 220ms; }
-
-/* ── bảng điểm: mỗi dòng một nhịp ──────────────────────────── */
-
-.board { animation: fadeUp var(--dur-base) var(--ease-out-expo) backwards; }
-.row { animation: rowIn var(--dur-base) var(--ease-out-expo) backwards; }
-.row:nth-child(1) { animation-delay: 15ms; }
-.row:nth-child(2) { animation-delay: 40ms; }
-.row:nth-child(3) { animation-delay: 65ms; }
-.row:nth-child(4) { animation-delay: 90ms; }
-.row:nth-child(5) { animation-delay: 115ms; }
-.row:nth-child(6) { animation-delay: 140ms; }
-.row:nth-child(7) { animation-delay: 165ms; }
-.row:nth-child(8) { animation-delay: 190ms; }
-.row:nth-child(n+9) { animation-delay: 210ms; }
-
-/* ── số liệu đầu trang ─────────────────────────────────────── */
-
-.hero-stats { animation: fadeIn var(--dur-base) var(--ease-out-expo) backwards; }
-.hero-stat { animation: fadeUp var(--dur-slow) var(--ease-out-expo) backwards; }
-.hero-stat:nth-child(1) { animation-delay: 20ms; }
-.hero-stat:nth-child(2) { animation-delay: 70ms; }
-.hero-stat:nth-child(3) { animation-delay: 120ms; }
-
-/* ── ô chọn nhiều tầng (trình độ, mục, chủ đề) ─────────────── */
-
-.pick {
-  animation: popIn var(--dur-base) var(--ease-out-expo) backwards;
-  transition: border-color var(--dur-fast) var(--ease-out),
-              transform var(--dur-fast) var(--ease-out-expo),
-              background var(--dur-fast) var(--ease-in-out);
-}
-.pick:nth-child(1) { animation-delay: 20ms; }
-.pick:nth-child(2) { animation-delay: 45ms; }
-.pick:nth-child(3) { animation-delay: 70ms; }
-.pick:nth-child(4) { animation-delay: 95ms; }
-.pick:nth-child(5) { animation-delay: 120ms; }
-.pick:nth-child(n+6) { animation-delay: 145ms; }
-@media (hover: hover) and (pointer: fine) {
-  .pick:hover { border-color: var(--accent); transform: translateY(-2px); }
-}
-
-.chips { animation: fadeUp var(--dur-base) var(--ease-out-expo) backwards; }
-.chip-btn { animation: popIn var(--dur-base) var(--ease-out-expo) backwards; }
-.chip-btn:nth-child(1) { animation-delay: 20ms; }
-.chip-btn:nth-child(2) { animation-delay: 45ms; }
-.chip-btn:nth-child(3) { animation-delay: 70ms; }
-.chip-btn:nth-child(4) { animation-delay: 95ms; }
-.chip-btn:nth-child(5) { animation-delay: 120ms; }
-.chip-btn:nth-child(n+6) { animation-delay: 145ms; }
-
-/* ── đoạn chọn, thanh lọc ──────────────────────────────────── */
-
-.seg { animation: sweepIn var(--dur-base) var(--ease-out-expo) backwards; }
-.seg-b.active { animation: popIn var(--dur-base) var(--ease-spring); }
-.filters { animation: sweepIn var(--dur-base) var(--ease-out-expo) 40ms backwards; }
-
-/* ── thân câu hỏi ──────────────────────────────────────────── */
-
-.q-top { animation: fadeUp var(--dur-base) var(--ease-out-expo) backwards; }
-.stem {
-  animation: fadeUp var(--dur-base) var(--ease-out-expo) 50ms backwards;
-  font-size: 1.1562rem;
-  line-height: 1.7;
-  margin-bottom: 16px;
-}
-.opts { animation: fadeIn var(--dur-fast) var(--ease-out-expo) 40ms backwards; }
-.q-actions { animation: fadeUp var(--dur-base) var(--ease-out-expo) 120ms backwards; }
-.q-nofig { animation: fadeUp var(--dur-base) var(--ease-out-expo) backwards; }
-
-.paper-head { animation: sweepIn var(--dur-base) var(--ease-out-expo) backwards; }
-.paper-body { animation: fadeIn var(--dur-base) var(--ease-out-expo) backwards; }
-.pq { animation: riseIn var(--dur-base) var(--ease-out-expo) backwards; }
-.pq:nth-child(1) { animation-delay: 20ms; }
-.pq:nth-child(2) { animation-delay: 45ms; }
-.pq:nth-child(3) { animation-delay: 70ms; }
-.pq:nth-child(4) { animation-delay: 95ms; }
-.pq:nth-child(5) { animation-delay: 120ms; }
-.pq:nth-child(n+6) { animation-delay: 145ms; }
-.paper-submit { animation: fadeUp var(--dur-base) var(--ease-out-expo) 160ms backwards; }
-.paper { animation: riseIn var(--dur-slow) var(--ease-out-expo) backwards; }
-.paper:nth-child(1) { animation-delay: 20ms; }
-.paper:nth-child(2) { animation-delay: 55ms; }
-.paper:nth-child(3) { animation-delay: 90ms; }
-.paper:nth-child(4) { animation-delay: 125ms; }
-.paper:nth-child(5) { animation-delay: 160ms; }
-.paper:nth-child(6) { animation-delay: 195ms; }
-.paper:nth-child(n+7) { animation-delay: 220ms; }
-
-/* ── kết quả ───────────────────────────────────────────────── */
-
-.result-head { animation: fadeUp var(--dur-base) var(--ease-out-expo) backwards; }
-.result-meta p { animation: fadeUp var(--dur-base) var(--ease-out-expo) 100ms backwards; }
-.res-row { animation: rowIn var(--dur-base) var(--ease-out-expo) backwards; }
-.res-row:nth-child(1) { animation-delay: 30ms; }
-.res-row:nth-child(2) { animation-delay: 55ms; }
-.res-row:nth-child(3) { animation-delay: 80ms; }
-.res-row:nth-child(4) { animation-delay: 105ms; }
-.res-row:nth-child(5) { animation-delay: 130ms; }
-.res-row:nth-child(n+6) { animation-delay: 150ms; }
-
-/* ── từ vựng ───────────────────────────────────────────────── */
-
-.vocab { animation: riseIn var(--dur-base) var(--ease-out-expo) backwards; }
-.vocab:nth-child(1) { animation-delay: 15ms; }
-.vocab:nth-child(2) { animation-delay: 40ms; }
-.vocab:nth-child(3) { animation-delay: 65ms; }
-.vocab:nth-child(4) { animation-delay: 90ms; }
-.vocab:nth-child(5) { animation-delay: 115ms; }
-.vocab:nth-child(6) { animation-delay: 140ms; }
-.vocab:nth-child(n+7) { animation-delay: 165ms; }
-
-/* ── lộ trình, bước ────────────────────────────────────────── */
-
-.step { animation: fadeUp var(--dur-base) var(--ease-out-expo) backwards; }
-.step:nth-child(1) { animation-delay: 30ms; }
-.step:nth-child(2) { animation-delay: 80ms; }
-.step:nth-child(3) { animation-delay: 130ms; }
-.bar > i { animation: barGrow var(--dur-slow) var(--ease-out-expo) 120ms backwards; }
-
-/* ── nút ───────────────────────────────────────────────────── */
-
-.btn { animation: fadeUp var(--dur-base) var(--ease-out-expo) backwards; }
-.btn.primary { animation: popIn var(--dur-base) var(--ease-out-expo) backwards; }
-.btn:active:not(:disabled) { transform: scale(.94); }
-
-/* ── trường nhập ───────────────────────────────────────────── */
-
-.fld { animation: fadeUp var(--dur-base) var(--ease-out-expo) backwards; }
-.fld:nth-child(1) { animation-delay: 20ms; }
-.fld:nth-child(2) { animation-delay: 50ms; }
-.fld:nth-child(3) { animation-delay: 80ms; }
-.fld:nth-child(n+4) { animation-delay: 110ms; }
-
-/* ── khung trống ───────────────────────────────────────────── */
-
-.empty { animation: riseIn var(--dur-slow) var(--ease-out-expo) backwards; }
-
-/* ── tab đang chọn: gạch chân trượt vào ────────────────────── */
-
-.tab { position: relative; }
-.tab::after {
-  content: '';
-  position: absolute;
-  left: 11px; right: 11px; bottom: 3px;
-  height: 2px; border-radius: 2px;
-  background: var(--accent);
-  transform: scaleX(0);
-  transform-origin: center;
-  transition: transform var(--dur-base) var(--ease-out-expo);
-}
-.tab.active::after { transform: scaleX(1); }
-
-/* ── thẻ môn: quầng sáng khi rê chuột ──────────────────────── */
-
-.subj { position: relative; overflow: hidden; }
-.subj::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: radial-gradient(120% 120% at 0% 0%,
-    color-mix(in oklab, var(--accent) 16%, transparent), transparent 60%);
-  opacity: 0;
-  transition: opacity var(--dur-base) var(--ease-out-expo);
-  pointer-events: none;
-}
-@media (hover: hover) and (pointer: fine) { .subj:hover::after { opacity: 1; } }
-
-/* ══════════════════════════════════ chuyển động thường trực (nhẹ) ══
- *
- * Hiệu ứng vào trang chỉ thấy một lần rồi thôi. Phần này là chuyển động nền chạy mãi —
- * đủ nhẹ để không phân tán khi đang làm bài, đủ rõ để trang không đứng im.
- */
-
-@keyframes floatY {
-  0%, 100% { transform: translateY(0); }
-  50%      { transform: translateY(-3px); }
-}
-@keyframes glowPulse {
-  0%, 100% { box-shadow: 0 0 0 0 color-mix(in oklab, var(--accent) 0%, transparent); }
-  50%      { box-shadow: 0 0 0 5px color-mix(in oklab, var(--accent) 12%, transparent); }
-}
-
-/* ô chữ cái của môn: nhấp nhô rất chậm, lệch pha theo từng ô */
-.subj-dot {
-  animation: floatY 5.6s var(--ease-in-out) infinite;
-}
-.subj:nth-child(2n) .subj-dot { animation-delay: .7s; }
-.subj:nth-child(3n) .subj-dot { animation-delay: 1.4s; }
-.subj:hover .subj-dot { animation-play-state: paused; }
-
-/* chip điểm: quầng sáng chạy quanh khi vừa tăng */
-.chip { position: relative; }
-.chip.bump { animation: chipBump var(--dur-slow) var(--ease-spring), glowPulse 900ms var(--ease-out) 2; }
-
-/* tiêu đề mục: nhịp sáng nhẹ trên chữ bằng text-shadow, không đụng màu chữ */
-@keyframes titleGlow {
-  0%, 100% { text-shadow: 0 0 0 transparent; }
-  50%      { text-shadow: 0 0 18px color-mix(in oklab, var(--accent) 40%, transparent); }
-}
-.sect-title h2 {
-  animation: sweepIn var(--dur-base) var(--ease-out-expo) backwards,
-             titleGlow 2.6s var(--ease-in-out) 220ms 1;
-}
-@media (prefers-reduced-motion: reduce) {
-  .subj-dot { animation: none; }
-  .sect-title h2 { animation: none; text-shadow: none; }
-}
-
-/* ══════════════════════════════ hiệu ứng cho từng phần tử lá ══
- *
- * Trước đây chỉ thẻ cha chuyển động (`cardIn` trên `.subj`, `fadeUp` trên `.card`). Đo
- * trên 10 profile thiết bị cho thấy từng nhãn con — tên môn, dòng số câu, chip điểm, nhãn
- * tab, ghi chú bước — không có animation riêng nên nhìn như chữ dán lên thẻ tĩnh.
- * Khối này cho mỗi phần tử lá một nhịp vào riêng, lệch pha theo vị trí.
- */
-
-@keyframes labelIn {
-  from { opacity: 0; transform: translateY(7px); }
-  to   { opacity: 1; transform: translateY(0); }
-}
-@keyframes labelSlide {
-  from { opacity: 0; transform: translateX(-8px); }
-  to   { opacity: 1; transform: translateX(0); }
-}
-
-/* tên + dòng số của từng ô môn */
-.subj-name { animation: labelSlide var(--dur-base) var(--ease-out-expo) 60ms backwards; }
-.subj-meta { animation: labelIn var(--dur-base) var(--ease-out-expo) 120ms backwards; }
-.subj-warn { animation: badgePop var(--dur-slow) var(--ease-spring) 190ms backwards; }
-.subj-dot  { animation: popIn var(--dur-base) var(--ease-spring) 20ms backwards,
-                        floatY 5.6s var(--ease-in-out) 400ms infinite; }
-
-/* khối bước: tên bước và ghi chú */
-.stage b { animation: labelIn var(--dur-base) var(--ease-out-expo) 70ms backwards; }
-.stage span { animation: labelIn var(--dur-base) var(--ease-out-expo) 130ms backwards; }
-
-/* dòng bài: số thứ tự, tên bài, số câu, mũi tên */
-.topic-row .n { animation: popIn var(--dur-base) var(--ease-spring) 40ms backwards; }
-.topic-row .txt b { animation: labelSlide var(--dur-base) var(--ease-out-expo) 90ms backwards; }
-.topic-row .txt span { animation: labelIn var(--dur-base) var(--ease-out-expo) 140ms backwards; }
-.topic-row .arrow { animation: labelSlide var(--dur-base) var(--ease-out-expo) 170ms backwards; }
-
-/* chip điểm và các nhãn nhỏ trên thanh trên */
-.chip { animation: popIn var(--dur-base) var(--ease-spring) 120ms backwards; }
-.who-main b { animation: labelIn var(--dur-base) var(--ease-out-expo) 80ms backwards; }
-.who-main i { animation: labelIn var(--dur-base) var(--ease-out-expo) 130ms backwards; }
-.brand-txt b { animation: labelIn var(--dur-base) var(--ease-out-expo) 30ms backwards; }
-.brand-txt i { animation: labelIn var(--dur-base) var(--ease-out-expo) 80ms backwards; }
-
-/* tab: chữ trượt vào, icon nảy nhẹ */
-.tab span { animation: labelIn var(--dur-base) var(--ease-out-expo) 60ms backwards; }
-.tab svg { animation: popIn var(--dur-base) var(--ease-spring) 20ms backwards; }
-
-/* huy hiệu trong câu hỏi: mỗi cái một nhịp */
-.badge { animation: popIn var(--dur-base) var(--ease-spring) backwards; }
-.q-top .badge:nth-child(1) { animation-delay: 20ms; }
-.q-top .badge:nth-child(2) { animation-delay: 70ms; }
-.q-top .badge:nth-child(3) { animation-delay: 120ms; }
-.q-top .badge:nth-child(4) { animation-delay: 170ms; }
-
-/* chữ phụ trong thẻ, phiếu đề, bảng điểm */
-.tiny { animation: labelIn var(--dur-base) var(--ease-out-expo) 90ms backwards; }
-.card-h h3 { animation: labelSlide var(--dur-base) var(--ease-out-expo) 50ms backwards; }
-.paper h4 { animation: labelIn var(--dur-base) var(--ease-out-expo) 70ms backwards; }
-.paper-foot { animation: labelIn var(--dur-base) var(--ease-out-expo) 130ms backwards; }
-.paper-top .badge { animation: popIn var(--dur-base) var(--ease-spring) 40ms backwards; }
-.row-name { animation: labelSlide var(--dur-base) var(--ease-out-expo) 40ms backwards; }
-.row-pts  { animation: labelIn var(--dur-base) var(--ease-out-expo) 90ms backwards; }
-.row-meta { animation: labelIn var(--dur-base) var(--ease-out-expo) 130ms backwards; }
-.row-rank { animation: popIn var(--dur-base) var(--ease-spring) 20ms backwards; }
-.row-av   { animation: popIn var(--dur-base) var(--ease-spring) 45ms backwards; }
-
-/* từ vựng: từ, phiên âm, nghĩa, ví dụ */
-.vocab-top b { animation: labelSlide var(--dur-base) var(--ease-out-expo) 40ms backwards; }
-.vocab-ipa   { animation: labelIn var(--dur-base) var(--ease-out-expo) 80ms backwards; }
-.vocab-mean  { animation: labelIn var(--dur-base) var(--ease-out-expo) 110ms backwards; }
-.vocab-ex    { animation: labelIn var(--dur-base) var(--ease-out-expo) 150ms backwards; }
-
-/* ô chọn nhiều tầng: chữ chính và số đếm */
-.pick b    { animation: labelIn var(--dur-base) var(--ease-out-expo) 50ms backwards; }
-.pick span { animation: labelIn var(--dur-base) var(--ease-out-expo) 100ms backwards; }
-
-/* tiêu đề mục và dòng phụ */
-.sect-title .sub { animation: labelIn var(--dur-slow) var(--ease-out-expo) 110ms backwards; }
-
-/* nội dung đáp án và phản hồi */
-.opt-key { animation: popIn var(--dur-base) var(--ease-spring) 60ms backwards; }
-.opt-txt { animation: labelIn var(--dur-base) var(--ease-out-expo) 90ms backwards; }
-.itxt    { animation: labelIn var(--dur-base) var(--ease-out-expo) 60ms backwards; }
-.tf-b    { animation: popIn var(--dur-base) var(--ease-spring) 100ms backwards; }
-.feedback h4 { animation: labelSlide var(--dur-base) var(--ease-out-expo) 30ms backwards; }
-.feedback p  { animation: labelIn var(--dur-base) var(--ease-out-expo) 90ms backwards; }
-
-/* kết quả */
-.result-score span { animation: labelIn var(--dur-slow) var(--ease-out-expo) 200ms backwards; }
-.result-meta p:nth-child(1) { animation-delay: 80ms; }
-.result-meta p:nth-child(2) { animation-delay: 130ms; }
-.result-meta p:nth-child(3) { animation-delay: 180ms; }
-
-/* các khối cột mốc trong lộ trình */
-.path-title  { animation: labelSlide var(--dur-base) var(--ease-out-expo) 40ms backwards; }
-.path-points { animation: countIn var(--dur-slow) var(--ease-spring) 90ms backwards; }
-.bar > i { animation: barGrow var(--dur-slow) var(--ease-out-expo) 120ms backwards; }
-
-/* nhãn trường nhập */
-.fld > span { animation: labelIn var(--dur-base) var(--ease-out-expo) 40ms backwards; }
-
-@media (prefers-reduced-motion: reduce) {
-  .subj-dot { animation: none !important; }
-}
-
-/* ══════════════════════════════════════ bục vinh danh ══
- *
- * Ba hạng đầu đứng trên bục, hạng 4 trở xuống là danh sách có thanh tỷ lệ.
- *
- * Bục dùng `grid-template-columns: repeat(3, 1fr)` với ba cột cao bằng nhau, nhưng mỗi
- * `.pod-base` có chiều cao riêng — nhất 104px, nhì 76px, ba 58px. Toàn bộ hình dạng đọc
- * được ngay cả khi không đọc một chữ nào.
- */
-
-.board-title h2 {
-  display: inline-flex; align-items: center; gap: 10px;
-}
-.board-title h2::after {
-  content: '';
-  width: 6px; height: 6px; border-radius: 50%;
-  background: var(--accent);
-  box-shadow: 0 0 0 0 var(--accent);
-  animation: livePulse 2.4s var(--ease-in-out) infinite;
-}
-@keyframes livePulse {
-  0%, 100% { box-shadow: 0 0 0 0 color-mix(in oklab, var(--accent) 55%, transparent); opacity: 1; }
-  70%      { box-shadow: 0 0 0 10px transparent; opacity: .7; }
-}
-
-.board-wrap { animation: fadeUp var(--dur-base) var(--ease-out-expo) backwards; }
-
-/* khung chờ: ba thanh thở, không phải spinner */
-.board-loading { display: grid; gap: 8px; padding: 8px 0; }
-.board-loading .skel { display: block; height: 44px; }
-
-/* ── dòng số liệu đầu bảng ─────────────────────────────────── */
-
-.board-stat {
-  display: flex; flex-wrap: wrap; gap: 8px;
-  margin-bottom: 16px;
-}
-.board-stat span {
-  display: inline-flex; align-items: baseline; gap: 6px;
-  padding: 7px 12px;
-  border: 1px solid var(--line); border-radius: 999px;
-  background: color-mix(in oklab, var(--surface) 70%, transparent);
-  font-size: 1rem; color: var(--txt-3);
-  animation: popIn var(--dur-base) var(--ease-out-expo) backwards;
-}
-.board-stat span:nth-child(1) { animation-delay: 40ms; }
-.board-stat span:nth-child(2) { animation-delay: 90ms; }
-.board-stat span:nth-child(3) { animation-delay: 140ms; }
-.board-stat b {
-  font-size: 1.25rem; font-weight: 700; color: var(--txt);
-  font-variant-numeric: tabular-nums;
-  animation: countIn var(--dur-slow) var(--ease-out-expo) 120ms backwards;
-}
-
-/* ── bục ───────────────────────────────────────────────────── */
-
-.podium {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  align-items: end;
-  gap: 8px;
-  /* Trên màn rộng, ba cột 1fr kéo mỗi thẻ ra 392px — thẻ người thành một dải dài, mắt
-     không còn đọc "ba người" mà đọc "một hàng". Giới hạn bề rộng để bục giữ tỷ lệ khối. */
-  width: min(100%, 620px);
-  margin: 0 auto 18px;
-  padding: 30px 4px 0;
-  position: relative;
-}
-
-/* vệt sáng nền sau cả bục */
-.podium::before {
-  content: '';
-  position: absolute;
-  left: 50%; top: 8px;
-  width: min(420px, 90%); height: 190px;
-  transform: translateX(-50%);
-  background: radial-gradient(ellipse at 50% 40%,
-    color-mix(in oklab, var(--accent) 22%, transparent), transparent 68%);
-  filter: blur(22px);
-  opacity: .8;
-  pointer-events: none;
-  animation: haloBreath 6s var(--ease-in-out) infinite;
-}
-@keyframes haloBreath {
-  0%, 100% { opacity: .55; transform: translateX(-50%) scale(1); }
-  50%      { opacity: .95; transform: translateX(-50%) scale(1.08); }
-}
-
-.pod {
-  position: relative;
-  display: flex; flex-direction: column; align-items: center; justify-content: flex-end;
-  min-width: 0;
-  animation: podRise var(--dur-slow) var(--ease-spring) backwards;
-}
-/* Màu bạc/vàng/đồng đặt trên `.pod` (khung ngoài) — `.pod-card` và `.pod-base` là hai
-   anh em ruột, biến khai trên một đứa không chảy sang đứa kia. Đặt trên cha thì cả hai đọc được. */
-.pod-1 { --pod-tone: #ffd76e; animation-delay: 60ms; }
-.pod-2 { --pod-tone: #c9d4e3; animation-delay: 240ms; }
-.pod-3 { --pod-tone: #e0a877; animation-delay: 340ms; }
-
-@keyframes podRise {
-  from { opacity: 0; transform: translateY(28px) scale(.9); }
-  to   { opacity: 1; transform: translateY(0) scale(1); }
-}
-
-/* ── thẻ người đứng trên bục ───────────────────────────────── */
-
-.pod-card {
-  position: relative;
-  display: grid; justify-items: center; gap: 5px;
-  width: 100%;
-  padding: 12px 10px 14px;
-  border-radius: var(--r-lg);
-  border: 1px solid var(--line);
-  background:
-    linear-gradient(180deg,
-      color-mix(in oklab, var(--pod-tone, var(--accent)) 14%, var(--surface)),
-      var(--surface) 78%);
-  text-align: center;
-  margin-bottom: 8px;
-  transition: transform var(--dur-base) var(--ease-out-expo),
-              border-color var(--dur-base) var(--ease-out-expo);
-  animation: none;
-}
-.pod-1 .pod-card { border-color: rgba(255, 215, 110, .45); }
-.pod-2 .pod-card { border-color: rgba(201, 212, 227, .35); }
-.pod-3 .pod-card { border-color: rgba(224, 168, 119, .35); }
-.pod-1 .pod-card { animation: cardFloat 5.4s var(--ease-in-out) infinite; }
-.pod.me .pod-card { border-color: var(--accent); }
-/* lệch pha: ba thẻ không nhấp nhô cùng nhịp, nếu không trông như khối đang rung */
-.pod-2 .pod-card { animation-delay: .7s; }
-.pod-3 .pod-card { animation-delay: 1.3s; }
-
-@keyframes cardFloat {
-  0%, 100% { transform: translateY(0); }
-  50%      { transform: translateY(-5px); }
-}
-@media (hover: hover) and (pointer: fine) {
-  .pod:hover .pod-card { transform: translateY(-8px) scale(1.03); }
-}
-
-/* ── ảnh chữ cái + huy chương số ───────────────────────────── */
-
-.pod-av {
-  position: relative;
-  width: 52px; height: 52px;
-  border-radius: 16px;
-  display: grid; place-items: center;
-  font-size: 1.25rem; font-weight: 800;
-  color: #12100a;
-  background: linear-gradient(150deg,
-    color-mix(in oklab, var(--pod-tone, var(--accent)) 92%, #fff),
-    color-mix(in oklab, var(--pod-tone, var(--accent)) 70%, #000));
-  box-shadow: 0 8px 24px -12px var(--pod-tone, var(--accent));
-  animation: none;
-}
-.pod-1 .pod-av { width: 62px; height: 62px; font-size: 1.4375rem; border-radius: 20px; }
-@keyframes avBreathe {
-  0%, 100% { box-shadow: 0 8px 24px -12px var(--pod-tone, var(--accent)); }
-  50%      { box-shadow: 0 10px 30px -8px var(--pod-tone, var(--accent)); }
-}
-
-.pod-medal {
-  position: absolute; right: -7px; bottom: -7px;
-  width: 25px; height: 25px; border-radius: 50%;
-  display: grid; place-items: center;
-  font-size: 1rem; font-weight: 800; font-style: normal;
-  color: #12100a;
-  background: var(--pod-tone, var(--accent));
-  border: 2px solid var(--bg);
-  animation: badgePop var(--dur-slow) var(--ease-spring) 400ms backwards;
-}
-.pod-1 .pod-medal { width: 28px; height: 28px; font-size: 1.0625rem; }
-
-.pod-name {
-  font-size: 1rem; font-weight: 600; line-height: 1.25;
-  max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
-.pod-1 .pod-name { font-size: 1.125rem; }
-.pod-you, .row-you {
-  display: inline-block; margin-left: 5px; padding: 1px 5px;
-  border-radius: 4px; font-size: 1rem; font-style: normal; font-weight: 600;
-  color: #12100a; background: var(--accent); vertical-align: 1px;
-}
-.pod-meta { font-size: 1rem; color: var(--txt-3); }
-.pod-pts { display: flex; align-items: baseline; gap: 4px; margin-top: 2px; }
-.pod-pts b {
-  font-size: 1.1875rem; font-weight: 800; color: var(--pod-tone, var(--accent));
-  font-variant-numeric: tabular-nums; letter-spacing: -0.02em;
-}
-.pod-1 .pod-pts b { font-size: 1.4375rem; }
-.pod-pts i { font-size: 1rem; font-style: normal; color: var(--txt-3); }
-
-/* ── vương miện ────────────────────────────────────────────── */
-
-.pod-crown {
-  position: absolute;
-  top: -22px; left: 50%;
-  transform: translateX(-50%);
-  font-size: 1.4375rem;
-  filter: drop-shadow(0 4px 10px rgba(255, 215, 110, .55));
-  animation: crownHover 3.6s var(--ease-in-out) infinite;
-  z-index: 2;
-}
-@keyframes crownHover {
-  0%, 100% { transform: translateX(-50%) translateY(0) rotate(-4deg); }
-  50%      { transform: translateX(-50%) translateY(-6px) rotate(4deg); }
-}
-
-/* ── tia sáng bắn ra từ người đứng đầu ─────────────────────── */
-
-.pod-sparks { position: absolute; inset: 0; pointer-events: none; }
-.pod-sparks i {
-  position: absolute;
-  width: 4px; height: 4px; border-radius: 50%;
-  background: var(--pod-tone, var(--accent));
-  opacity: 0;
-  left: 50%; top: 34%;
-}
-/* Tia sáng: chỉ người đứng đầu, và chỉ 2 tia thay vì 6 — 3 bục x 6 tia là 18 lớp. */
-.pod-1 .pod-sparks i:nth-child(1),
-.pod-1 .pod-sparks i:nth-child(3) { animation: sparkOut 4.2s var(--ease-out) infinite; }
-.pod-sparks i { display: none; }
-.pod-1 .pod-sparks i:nth-child(1),
-.pod-1 .pod-sparks i:nth-child(3) { display: block; }
-.pod-sparks i:nth-child(1) { animation-delay: 0s;    --dx: -52px; --dy: -44px; }
-.pod-sparks i:nth-child(2) { animation-delay: .45s;  --dx:  56px; --dy: -38px; }
-.pod-sparks i:nth-child(3) { animation-delay: .9s;   --dx: -34px; --dy: -62px; }
-.pod-sparks i:nth-child(4) { animation-delay: 1.35s; --dx:  38px; --dy: -58px; }
-.pod-sparks i:nth-child(5) { animation-delay: 1.8s;  --dx: -62px; --dy: -26px; }
-.pod-sparks i:nth-child(6) { animation-delay: 2.25s; --dx:  64px; --dy: -22px; }
-
-@keyframes sparkOut {
-  0%   { opacity: 0; transform: translate(0, 0) scale(.4); }
-  15%  { opacity: 1; }
-  70%  { opacity: .8; }
-  100% { opacity: 0; transform: translate(var(--dx, 0), var(--dy, -40px)) scale(.2); }
-}
-
-/* ── nền bục: ba khối cao thấp ─────────────────────────────── */
-
-.pod-base {
-  position: relative;
-  width: 100%;
-  border-radius: 10px 10px 4px 4px;
-  display: grid; place-items: center;
-  overflow: hidden;
-  border: 1px solid var(--line);
-  border-bottom: 0;
-  /* Màu bục phải đọc ra được từ xa: 30% trộn vào `--surface` cho ra xám (đo pixel: 54,55,57)
-     — không ai nhìn ra vàng. Nay 58% và thêm vệt sáng ở mép trên để bục có "mặt". */
-  background:
-    linear-gradient(180deg,
-      color-mix(in oklab, var(--pod-tone, var(--accent)) 58%, var(--card)),
-      color-mix(in oklab, var(--pod-tone, var(--accent)) 18%, var(--card)) 72%);
-  box-shadow:
-    inset 0 1px 0 color-mix(in oklab, var(--pod-tone, var(--accent)) 70%, #fff),
-    inset 0 -18px 30px -22px #000,
-    0 18px 40px -26px color-mix(in oklab, var(--pod-tone, var(--accent)) 80%, transparent);
-  animation: baseRise var(--dur-slow) var(--ease-out-expo) backwards;
-}
-.pod-1 .pod-base { height: 108px; animation-delay: 120ms; }
-.pod-2 .pod-base { height: 76px;  animation-delay: 300ms; }
-.pod-3 .pod-base { height: 58px;  animation-delay: 400ms; }
-
-/* Số hạng trên bục: màu tối để nổi trên nền bục sáng — chữ vàng trên bục vàng là chữ
-   tàng hình. */
-.pod-1 .pod-rank { color: #3a2a05; text-shadow: 0 1px 0 rgba(255, 255, 255, .35); }
-.pod-2 .pod-rank { color: #2a3140; text-shadow: 0 1px 0 rgba(255, 255, 255, .35); }
-.pod-3 .pod-rank { color: #3a2410; text-shadow: 0 1px 0 rgba(255, 255, 255, .3); }
-@keyframes baseRise {
-  from { transform: scaleY(0); transform-origin: bottom; opacity: 0; }
-  to   { transform: scaleY(1); transform-origin: bottom; opacity: 1; }
-}
-
-/* vệt sáng chạy ngang qua mặt bục — chỉ trên người đứng đầu */
-.pod-shine {
-  position: absolute; inset: 0;
-  background: linear-gradient(105deg,
-    transparent 30%,
-    color-mix(in oklab, #fff 26%, transparent) 48%,
-    transparent 66%);
-  background-size: 220% 100%;
-  opacity: 0;
-}
-.pod-1 .pod-shine { opacity: 1; animation: shineSweep 3.8s var(--ease-in-out) infinite; }
-@keyframes shineSweep {
-  0%   { background-position: 180% 0; }
-  55%  { background-position: -80% 0; }
-  100% { background-position: -80% 0; }
-}
-
-.pod-rank {
-  position: relative;
-  font-size: 1.625rem; font-weight: 900;
-  color: color-mix(in oklab, var(--pod-tone, var(--accent)) 85%, #fff);
-  font-variant-numeric: tabular-nums;
-  text-shadow: 0 2px 12px color-mix(in oklab, var(--pod-tone, var(--accent)) 60%, transparent);
-  animation: rankIn var(--dur-slow) var(--ease-spring) 300ms backwards;
-}
-.pod-1 .pod-rank { font-size: 2.125rem; }
-@keyframes rankIn {
-  from { opacity: 0; transform: scale(.4) rotate(-8deg); }
-  to   { opacity: 1; transform: scale(1) rotate(0); }
-}
-
-/* bục trống: vẫn giữ hình dạng để người xem thấy còn chỗ */
-.pod-empty .pod-card { opacity: .35; animation: none; }
-.pod-empty .pod-av { background: var(--line); color: var(--txt-3); animation: none; }
-.pod-empty .pod-name { color: var(--txt-3); font-weight: 500; }
-.pod-empty .pod-base { opacity: .35; }
-
-/* ── hạng 4 trở xuống: thanh tỷ lệ chạy sau dòng ──────────── */
-
-.row { position: relative; overflow: hidden; }
-
-/* Rãnh nền: điểm của học sinh thường là vài phần trăm so với người dẫn đầu, nên thanh tỷ lệ
-   thật chỉ rộng 5-8px. Không có rãnh thì nó trông như một chấm bẩn. Có rãnh thì mắt đọc
-   được "dòng này có một ít, dòng kia có nhiều hơn". */
-.row::after {
-  content: '';
-  position: absolute; left: 0; right: 0; bottom: 0;
-  height: 2px;
-  background: var(--line);
-  pointer-events: none;
-}
-.row-bar {
-  position: absolute; left: 0; bottom: 0;
-  height: 2px; width: var(--p, 0%);
-  background: linear-gradient(90deg,
-    color-mix(in oklab, var(--accent) 70%, transparent),
-    color-mix(in oklab, var(--accent) 25%, transparent));
-  border-radius: 0 2px 2px 0;
-  transform-origin: left;
-  z-index: 1;
-  animation: barGrow var(--dur-slow) var(--ease-out-expo) calc(120ms + var(--i, 0) * 30ms) backwards;
-}
-.row.me .row-bar {
-  background: linear-gradient(90deg, var(--accent), color-mix(in oklab, var(--accent) 40%, transparent));
-}
-
-/* ── máy nhỏ: bục hạ thấp, giữ nguyên cỡ chữ ───────────────
- *
- * Bản trước thu mọi cỡ chữ xuống ở đây (`.pod-name` 0.9375rem = 16.4px, `.pod-meta`
- * 0.875rem = 15.3px) — trên màn 375px thì đó là chữ không đọc được. Dưới đây chỉ hạ chiều
- * cao bục và bề rộng avatar; mọi cỡ chữ giữ nguyên hoặc tăng.
- */
-
-@media (max-width: 480px) {
-  .podium { gap: 5px; padding-top: 22px; width: 100%; }
-  .pod-card { padding: 10px 6px 12px; gap: 5px; }
-  .pod-av { width: 44px; height: 44px; border-radius: 13px; font-size: 1.1875rem; }
-  .pod-1 .pod-av { width: 52px; height: 52px; border-radius: 16px; font-size: 1.25rem; }
-  .pod-name { font-size: 1rem; }
-  .pod-1 .pod-name { font-size: 1.125rem; }
-  .pod-meta { font-size: 1rem; }
-  .pod-pts b { font-size: 1.1875rem; }
-  .pod-1 .pod-pts b { font-size: 1.25rem; }
-  .pod-1 .pod-base { height: 84px; }
-  .pod-2 .pod-base { height: 60px; }
-  .pod-3 .pod-base { height: 46px; }
-  .pod-rank { font-size: 1.375rem; }
-  .pod-1 .pod-rank { font-size: 1.75rem; }
-  .pod-crown { font-size: 1.25rem; top: -18px; }
-  .board-stat span { padding: 7px 11px; font-size: 1.0625rem; }
-  .board-stat b { font-size: 1.1875rem; }
-}
-
-/* tôn trọng người đã tắt hiệu ứng: bỏ vòng lặp, giữ hình */
-@media (prefers-reduced-motion: reduce) {
-  .board-title h2::after,
-  .podium::before,
-  .pod-card,
-  .pod-av,
-  .pod-crown,
-  .pod-sparks i,
-  .pod-1 .pod-shine { animation: none !important; }
-  .pod, .pod-base, .pod-rank, .board-stat span, .board-stat b, .row-bar {
-    animation-duration: 160ms !important;
-    animation-delay: 0ms !important;
-  }
-}
-
-/* ═══════════════════════════ chuyển động thường trực ══
- *
- * Đo được: cả 91 khai báo `animation` trước đây đều là hiệu ứng **vào trang** — chạy một
- * lần, 0.26s, rồi thôi. Ai nhìn trang sau khi nó đã tải xong thì thấy một trang tĩnh hoàn
- * toàn. Đó chính là "không có hiệu ứng ở đâu cả".
- *
- * Phần này là loại khác: chạy mãi, biên độ đủ lớn để thấy bằng mắt thường nhưng đủ chậm
- * để không tranh với việc đọc. Mỗi khối một kiểu, không dùng chung một nhịp.
- */
-
-/* ── 1. viền sáng chạy quanh thẻ: dùng conic-gradient xoay ────
- *
- * `@property` cho phép animate một góc. Trình duyệt không hỗ trợ thì khai báo bị bỏ qua
- * và thẻ vẫn có viền tĩnh bình thường — không hỏng gì.
- */
-@property --spin {
-  syntax: '<angle>';
-  initial-value: 0deg;
-  inherits: false;
-}
-@keyframes spinBorder { to { --spin: 360deg; } }
-
-.track,
-.subj,
-.stage,
-.paper,
-.vocab,
-.pick {
-  position: relative;
-}
-/* Viền xoay trên thẻ: giữ cơ chế nhưng **không chạy mãi**. Sáu thẻ môn cùng quay là sáu
-   lớp compositing liên tục — đo trên máy là nguyên nhân tụt khung hình. Chỉ chạy khi rê
-   chuột, và trên cảm ứng thì không chạy (không có hover nên cũng không ai thấy). */
-.subj::before,
-.stage::before,
-.paper::before,
-.vocab::before,
-.pick::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  padding: 1px;
-  background: conic-gradient(from var(--spin),
-    transparent 0deg,
-    color-mix(in oklab, var(--tone, var(--accent)) 85%, transparent) 24deg,
-    transparent 70deg,
-    transparent 360deg);
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor;
-  mask-composite: exclude;
-  animation: spinBorder 4.2s linear infinite;
-  pointer-events: none;
-  opacity: 0;
-  transition: opacity var(--dur-base) var(--ease-out);
-  z-index: 2;
-  animation-play-state: paused;
-}
-/* chỉ hiện khi rê chuột — trên cảm ứng không có hover nên không chạy, đỡ tốn pin */
-@media (hover: hover) and (pointer: fine) {
-  .subj:hover::before,
-  .stage:hover::before,
-  .paper:hover::before,
-  .vocab:hover::before,
-  .pick:hover::before { opacity: 1; animation-play-state: running; }
-}
-
-/* ── 2. vệt sáng quét định kỳ trên thẻ môn và thẻ khối ────────
- *
- * Khác `:hover` ở chỗ nó chạy cả khi không ai chạm: 6 giây một lần, mỗi thẻ lệch pha.
- * Đây là thứ làm trang "sống" khi ngồi nhìn.
- */
-@keyframes sweepLoop {
-  0%        { transform: translate3d(-140%, 0, 0); opacity: 0; }
-  6%        { opacity: .85; }
-  26%       { transform: translate3d(140%, 0, 0); opacity: 0; }
-  100%      { transform: translate3d(140%, 0, 0); opacity: 0; }
-}
-.subj > .shine,
-.stage > .shine {
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  overflow: hidden;
-  pointer-events: none;
-  z-index: 1;
-  /* `.subj` và `.stage` dùng `display: grid`. Một `<i class="shine">` là con trực tiếp
-     sẽ chiếm một ô lưới và đẩy `b`+`span` xuống sai hàng — chữ dính vào nhau. `absolute`
-     đưa nó ra khỏi dòng lưới. */
-  grid-area: 1 / 1 / -1 / -1;
-}
-.subj > .shine::before,
-.stage > .shine::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(102deg,
-    transparent 38%,
-    color-mix(in oklab, var(--accent) 30%, transparent) 50%,
-    transparent 62%);
-  animation: sweepLoop 9s var(--ease-in-out) infinite;
-  animation-delay: var(--shine-delay, 0s);
-}
-/* Một thẻ quét tại một thời điểm, lệch pha đủ xa để mắt không thấy hai vệt cùng lúc.
-   Trước đây cả sáu thẻ cùng có nhịp riêng chồng nhau — đó là sáu lớp chạy song song. */
-.subj:nth-child(n+2) > .shine::before { animation: none; }
-.stage:nth-child(n+2) > .shine::before { animation: none; }
-
-/* ── 3. ô chữ cái của môn: nổi lên hạ xuống, chậm ────────────── */
-@keyframes dotBob {
-  0%, 100% { transform: translateY(0) scale(1); box-shadow: 0 0 0 0 currentColor; }
-  50%      { transform: translateY(-4px) scale(1.06); box-shadow: 0 6px 16px -6px currentColor; }
-}
-.subj-dot { animation: dotBob 4.4s var(--ease-in-out) infinite; }
-/* Chỉ ô đầu tiên nhấp nhô. Sáu ô cùng nhấp nhô là sáu lớp, và mắt chỉ nhận ra nhịp
-   chung chứ không nhận ra từng ô — đổi sáu lớp lấy một lớp, giữ nguyên cảm giác. */
-.subj:nth-child(n+2) .subj-dot { animation: none; }
-
-/* ── 4. số điểm: nhịp sáng nhẹ, không nhấp nháy ──────────────── */
-@keyframes ptsGlow {
-  0%, 100% { text-shadow: 0 0 0 transparent; }
-  50%      { text-shadow: 0 0 14px color-mix(in oklab, var(--accent) 55%, transparent); }
-}
-.chip { animation: ptsGlow 3.8s var(--ease-in-out) infinite; }
-
-/* ── 5. tiêu đề mục: gạch chân gradient chạy ─────────────────── */
-@keyframes underlineFlow {
-  0%   { background-position: 0% 50%; }
-  100% { background-position: 200% 50%; }
-}
-.sect-title h2 {
-  position: relative;
-  padding-bottom: 6px;
-}
-.sect-title h2::before {
-  content: '';
-  position: absolute;
-  left: 0; right: 0; bottom: 0;
-  height: 2px;
-  border-radius: 2px;
-  background: linear-gradient(90deg,
-    transparent, var(--accent), var(--blue), var(--violet), transparent);
-  background-size: 200% 100%;
-  animation: underlineFlow 4s linear infinite;
-}
-
-/* ── 6. nền: ba quầng sáng trôi ─────────────────────────────── */
-
-/* ── 7. nút chính: quầng thở ─────────────────────────────────── */
-@keyframes btnBreathe {
-  0%, 100% { box-shadow: 0 1px 0 rgba(255, 255, 255, .25) inset, 0 0 0 0 color-mix(in oklab, var(--accent) 45%, transparent); }
-  50%      { box-shadow: 0 1px 0 rgba(255, 255, 255, .25) inset, 0 0 0 6px color-mix(in oklab, var(--accent) 0%, transparent); }
-}
-.btn.primary { animation: btnBreathe 3.2s var(--ease-in-out) infinite; }
-
-/* ── 8. dòng danh sách: vạch màu bên trái sáng dần ───────────── */
-@keyframes edgeGlow {
-  0%, 100% { box-shadow: inset 3px 0 0 color-mix(in oklab, var(--accent) 30%, transparent); }
-  50%      { box-shadow: inset 3px 0 0 color-mix(in oklab, var(--accent) 85%, transparent); }
-}
-/* Mỗi dòng bài từng có một vạch sáng nhấp nhô riêng — mười dòng là mười lớp compositing
-   chạy song song, và mắt chỉ thấy cả khối nhấp nhô chứ không thấy từng dòng. Nay vạch
-   tĩnh, chỉ sáng lên khi rê chuột. */
-.topic-row { box-shadow: inset 3px 0 0 color-mix(in oklab, var(--accent) 26%, transparent); }
-.topic-row:hover { box-shadow: inset 3px 0 0 var(--accent); }
-
-/* ── tôn trọng người tắt chuyển động: chỉ tắt phần lặp, giữ phần vào trang ── */
-@media (prefers-reduced-motion: reduce) {
-  .subj-dot, .chip, .btn.primary, .topic-row,
-  .subj::before, .stage::before, .paper::before, .vocab::before, .pick::before,
-  .subj > .shine::before, .stage > .shine::before,
-  .sect-title h2::before { animation: none !important; }
-  .subj > .shine, .stage > .shine { display: none; }
-  .subj::before, .stage::before, .paper::before, .vocab::before, .pick::before { opacity: 1; }
-}
-
-/* ── dải báo đang dùng bản lưu ──────────────────────────────── */
-
-.board-offline {
-  display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px;
-  padding: 11px 14px; margin-bottom: 14px;
-  border: 1px solid color-mix(in oklab, var(--warn) 40%, transparent);
-  border-radius: var(--r);
-  background: color-mix(in oklab, var(--warn) 9%, transparent);
-  animation: fadeUp var(--dur-base) var(--ease-out-expo) backwards;
-}
-.board-offline b { font-size: 1rem; color: var(--warn); }
-.board-offline span { font-size: 1rem; color: var(--txt-2); }
-
-.board-stale {
-  margin-top: 10px;
-  padding: 8px 11px;
-  border-left: 2px solid var(--warn);
-  border-radius: var(--r-sm);
-  background: color-mix(in oklab, var(--warn) 7%, transparent);
-  font-size: 1rem !important;
-}
-
 /* ══════════════════════════════ nhịp dọc và cột đọc ══
  *
  * Khung 1380px rộng là đúng cho lưới thẻ. Nhưng cùng bề rộng đó đặt lên một đoạn văn thì
@@ -2818,144 +1751,6 @@ body.modded { overflow: hidden; }
   .card { padding: 1rem; }
   .sect-title h2 { font-size: 1.375rem; }
   .empty { padding: 2.5rem 1rem; }
-}
-
-/* ═══════════════════════ vòng sáng xoay quanh viền (lucianlabs #452) ══
- *
- * Cơ chế: `conic-gradient` xoay theo một góc biến thiên, mask hai lớp `xor` để chỉ giữ
- * phần chênh giữa content-box và border-box — kết quả là **một viền sáng chạy quanh**,
- * không phải khối màu xoay. Không ảnh, không SVG, không JS.
- *
- * `@property` là bắt buộc: CSS không animate được biến thường. Trình duyệt không hỗ trợ
- * `@property` thì cả khối bị bỏ qua và thẻ vẫn có viền tĩnh bình thường.
- */
-
-@property --spin {
-  syntax: '<angle>';
-  inherits: false;
-  initial-value: 0deg;
-}
-@keyframes rimSpin { to { --spin: 360deg; } }
-
-/* ── nút chính: viền sáng quay liên tục ─────────────────────── */
-
-.btn.primary { position: relative; }
-.btn.primary::after {
-  content: '';
-  position: absolute;
-  inset: -2px;
-  border-radius: inherit;
-  padding: 2px;
-  background: conic-gradient(from var(--spin),
-    transparent 0 52%,
-    var(--accent-2) 72%,
-    #fff 82%,
-    var(--accent) 92%,
-    transparent 100%);
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor;
-  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  mask-composite: exclude;
-  animation: rimSpin 3.6s linear infinite;
-  pointer-events: none;
-}
-
-/* ── ô chữ cái của môn: thay quầng tĩnh bằng quầng xoay ─────── */
-.subj-dot { position: relative; isolation: isolate; }
-.subj-dot::after {
-  content: '';
-  position: absolute;
-  inset: -3px;
-  border-radius: inherit;
-  background: conic-gradient(from var(--spin),
-    transparent 0 68%,
-    color-mix(in oklab, currentColor 75%, transparent) 86%,
-    transparent 100%);
-  filter: blur(5px);
-  opacity: .6;
-  z-index: -1;
-  animation: rimSpin 5.4s linear infinite;
-  animation-play-state: paused;
-  pointer-events: none;
-  transition: opacity var(--dur-base) var(--ease-out);
-}
-.subj:hover .subj-dot::after { animation-play-state: running; opacity: .9; }
-
-/* ── khung chờ: viền sáng chạy vòng quanh ───────────────────── */
-.skel { position: relative; }
-.skel::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  padding: 1.5px;
-  background: conic-gradient(from var(--spin),
-    transparent 0 58%, var(--accent) 84%, transparent 100%);
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor;
-  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  mask-composite: exclude;
-  animation: rimSpin 1.8s linear infinite;
-  pointer-events: none;
-}
-
-/* ── tiêu đề: chữ gradient chạy ─────────────────────────────────
- *
- * Animate `background-position` là animate thuộc tính paint — chỉ đặt trên **một** phần
- * tử mỗi màn, 7 giây một vòng, nên không đáng kể. Bọc `@supports` để trình duyệt không
- * hỗ trợ `background-clip: text` không làm chữ biến thành trong suốt vô hình.
- */
-@keyframes gradientFlow {
-  0%   { background-position: 0% 50%; }
-  100% { background-position: 200% 50%; }
-}
-@supports ((-webkit-background-clip: text) or (background-clip: text)) {
-  .sect-title h2 {
-    background-image: linear-gradient(100deg,
-      var(--txt) 0%, var(--txt) 32%,
-      var(--accent) 47%, var(--accent-2) 53%,
-      var(--txt) 68%, var(--txt) 100%);
-    background-size: 200% 100%;
-    -webkit-background-clip: text;
-    background-clip: text;
-    -webkit-text-fill-color: transparent;
-    color: transparent;
-    animation: gradientFlow 7s linear infinite;
-  }
-}
-
-/* ── người đứng đầu bảng: vệt sáng quét trên mặt bục ─────────── */
-@keyframes leaderSweep {
-  0%   { background-position: 180% 0; }
-  60%  { background-position: -80% 0; }
-  100% { background-position: -80% 0; }
-}
-.pod-1 .pod-base::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  background: linear-gradient(105deg,
-    transparent 32%, rgba(255, 255, 255, .20) 48%, transparent 64%);
-  background-size: 240% 100%;
-  animation: leaderSweep 4.6s var(--ease-in-out) infinite;
-  pointer-events: none;
-}
-
-/* ── tắt vòng lặp khi người dùng bật giảm chuyển động ────────── */
-@media (prefers-reduced-motion: reduce) {
-  .btn.primary::after,
-  .subj-dot::after,
-  .skel::after,
-  .pod-1 .pod-base::after {
-    animation: none !important;
-  }
-  .sect-title h2 {
-    background: none;
-    -webkit-text-fill-color: var(--txt);
-    color: var(--txt);
-    animation: none;
-  }
 }
 
 /* ══════════════════════════════════════ đề in A4 ══
@@ -3165,7 +1960,7 @@ body.printing-a4 .a4-sheet { box-shadow: none; }
   transition: transform var(--dur-fast) var(--ease-out-expo);
 }
 .res-explain[open] summary::before { transform: rotate(90deg); }
-.res-explain summary:hover { color: var(--accent-2); }
+@media (hover: hover) and (pointer: fine) { .res-explain summary:hover { color: var(--accent-2); } }
 .res-explain > p {
   margin: 4px 0 0; font-size: 1rem; line-height: 1.65; color: var(--txt-2);
   max-width: 68ch;

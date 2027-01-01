@@ -9,7 +9,7 @@
   Nhưng web này chạy trên GitHub Pages và **phải** chạy được khi máy chủ im lặng — một buổi
   tối mất mạng không được làm cả lớp không học được. Nên có hai đường:
 
-    có máy chủ   → mọi thao tác đi qua `/api/quiz/auth/*`, token giữ trong localStorage
+    có máy chủ   → mọi thao tác đi qua `/api/quiz/auth/*`, token giữ trong sessionStorage
     không có     → rơi về chế độ cũ, lưu tại máy, ghi rõ trên giao diện
 
   `offline` là cờ cho biết đang ở đường nào. Giao diện đọc nó để nói thật với người học
@@ -27,7 +27,7 @@ const Accounts = {
   KEY: 'hcung_accounts_v1',       // kho tài khoản cũ, chỉ đọc để di trú
   SESSION: 'hcung_session_v1',    // phiên cũ
   TOKEN: 'hcung_token_v1',        // token máy chủ cấp
-  ME: 'hcung_me_v1',              // bản sao hồ sơ, để mở trang là có tên ngay
+  ME: 'hcung_me_v1',              // bản sao hồ sơ của phiên tab
   CFG: 'hcung_server_v1',         // địa chỉ máy chủ đã chốt
 
   ITER: 210000,
@@ -45,94 +45,92 @@ const Accounts = {
 
   /* ─────────────────────────────────────────────── khởi tạo */
 
-  /**
-   * Chốt địa chỉ máy chủ và thử một lần gọi nhẹ.
-   *
-   * `window.HCUNG_API` do `config.js` đặt. Không có nó thì mọi thứ chạy offline — đó là
-   * mặc định đúng cho bản trên GitHub khi thầy chưa cấu hình gì.
-   */
+  // Chỉ máy chủ tài khoản nhận thông tin đăng nhập. HCUNG_ADMIN chỉ phục vụ thông báo.
   async init() {
-    const cfg = (typeof window !== 'undefined' && (window.HCUNG_API || window.HCUNG_ADMIN)) || '';
-    this.api = String(cfg).replace(/\/$/, '');
+    if (this._checking) return this._checking;
+    const config = String(globalThis.window?.HCUNG_API || '').replace(/\/$/, '');
+    if (this.api && this.api !== config) this.clear();
+    this.api = config;
+    this._checking = this._connect();
+    try { return await this._checking; }
+    finally { this._checking = null; }
+  },
 
-    if (!this.api) {
-      this.offline = true;
-      return { online: false };
-    }
-
+  async _connect() {
+    this.offline = true;
+    this._classes = [];
+    if (!this.api) return { online: false };
     try {
-      const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), 12000);
-      const res = await fetch(this.api + '/api/quiz/auth/classes', {
-        signal: ctrl.signal,
-        cache: 'no-store',
-      });
-      clearTimeout(timer);
-      if (!res.ok) throw new Error('máy chủ trả ' + res.status);
-      const data = await res.json();
+      const res = await this.request('/classes', { cache: 'no-store' });
+      if (!res.ok) return { online: false };
+      const { data } = res;
+      if (!Array.isArray(data.classes)) return { online: false };
+      this._classes = data.classes.filter(c => typeof c === 'string' || typeof c?.code === 'string')
+        .map(c => typeof c === 'string' ? { code: c, name: c } : c);
       this.offline = false;
-      this._classes = Array.isArray(data.classes) ? data.classes : [];
-
-      /* Có token thì hỏi lại hồ sơ: token có thể đã chết vì bị khoá hoặc bị từ chối. */
-      const token = this.token();
-      if (token) await this.refresh();
+      if (this.token()) await this.refresh();
       return { online: true };
-    } catch {
-      this.offline = true;
-      return { online: false };
-    }
+    } catch { return { online: false }; }
+  },
+
+  // Hạn chờ gồm cả đọc thân JSON. Không tự phát lại POST sau khi mất kết nối.
+  async request(path, options = {}, timeoutMs = 5000) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const res = await fetch(this.api + '/api/quiz/auth' + path, { ...options, signal: controller.signal });
+      let data;
+      try { data = await res.json(); } catch {
+        if (res.ok && path !== '/logout') throw new Error('Máy chủ trả về dữ liệu không hợp lệ.');
+        data = {};
+      }
+      if (res.status === 429) {
+        const seconds = Math.min(3600, Math.max(1, Number(res.headers?.get('Retry-After')) || Number(data?.retryAfterSec) || 60));
+        const error = new Error(`Có quá nhiều yêu cầu. Thử lại sau ${seconds} giây.`);
+        error.retryAfterSec = seconds;
+        throw error;
+      }
+      return { ok: res.ok, status: res.status, data: data || {} };
+    } catch (e) {
+      if (controller.signal.aborted || e instanceof TypeError) {
+        throw new Error('Không kết nối được máy chủ. Kiểm tra mạng và thử lại.');
+      }
+      throw e;
+    } finally { clearTimeout(timer); }
+  },
+
+  _cacheProfile(profile) {
+    this._revision = (this._revision || 0) + 1;
+    this._me = profile;
+    try { sessionStorage.setItem(this.ME, JSON.stringify(profile)); } catch { /* tab hiện tại */ }
+  },
+
+  _endSession(data) {
+    this.clear();
+    if (data?.status === 'kicked') this.kicked = { at: Number(data.kickedAt) || 0, reason: data.error || '' };
   },
 
   /** Hỏi lại hồ sơ từ máy chủ. Trả `null` và xoá token nếu token đã chết. */
   async refresh() {
     const token = this.token();
     if (!token || this.offline) return this._me;
+    const revision = this._revision;
     try {
-      const res = await fetch(this.api + '/api/quiz/auth/session', {
-        headers: { 'x-account-token': token },
-        cache: 'no-store',
-      });
+      const res = await this.request('/session', { headers: { 'x-account-token': token }, cache: 'no-store' });
+      const { data } = res;
+      if (this.token() !== token) return null;
       if (res.status === 401) {
-        /* Phân biệt hai chuyện: token hỏng (vào lại là xong) và phiên bị thay vì đăng nhập
-           ở máy khác (cần báo rõ, nếu không người học tưởng máy mình hỏng). */
-        let payload = null;
-        try { payload = await res.json(); } catch { payload = null; }
-        if (payload && payload.status === 'kicked') {
-          this.kicked = { at: Number(payload.kickedAt) || 0, reason: payload.error || '' };
-          this.clear();
-          this.kicked = { at: Number(payload.kickedAt) || 0, reason: payload.error || '' };
-          return null;
-        }
-        this.clear();
+        this._endSession(data);
         return null;
       }
-      /* 403 kèm `moderation` là bị gián hạn, không phải token hỏng. Giữ token và hồ sơ
-         để giao diện còn tên người học mà hiện lý do; xoá token ở đây sẽ đẩy họ về màn
-         đăng nhập trống, không biết vì sao. */
       if (res.status === 403) {
-        let payload = null;
-        try { payload = await res.json(); } catch { payload = null; }
-        this.moderation = payload?.moderation
-          || { kind: payload?.status || 'blocked', reason: payload?.error || '' };
-        return this._me;
+        this.moderation = data.moderation || { kind: data.status || 'blocked', reason: data.error || '' };
+      } else if (res.ok && data.account?.username && this._revision === revision) {
+        this.moderation = null;
+        this._cacheProfile({ ...data.account, server: true });
       }
-      if (!res.ok) return this._me;
-
-      /* Máy chủ vừa xác nhận phiên còn sống -> gia hạn mốc thời gian. Đây là nhịp duy
-         nhất cần thiết: vòng kiểm định kỳ 60 giây gọi hàm này, nên ai đang mở tab thì
-         phiên không bao giờ hết hạn dù không bấm gì. */
-      this.touch();
-      const data = await res.json();
-      if (data?.account) {
-        this._me = data.account;
-        try {
-          localStorage.setItem(this.ME, JSON.stringify(data.account));
-        } catch { /* hết chỗ: hồ sơ chỉ là bản sao, không sao */ }
-      }
-      return this._me;
-    } catch {
-      return this._me;
-    }
+    } catch { /* mất mạng: chỉ giữ hồ sơ trong cùng phiên tab */ }
+    return this._me;
   },
 
   /* ─────────────────────────────────────────────── token và phiên */
@@ -163,7 +161,7 @@ const Accounts = {
       if (!t) return '';
 
       const seen = Number(sessionStorage.getItem(this.SEEN)) || 0;
-      if (seen && Date.now() - seen > this.IDLE_MS) {
+      if (!seen || Date.now() - seen > this.IDLE_MS) {
         /* Hết hạn vì không thao tác. Xoá luôn để lần sau không phải kiểm lại. */
         this.setToken('');
         return '';
@@ -195,14 +193,14 @@ const Accounts = {
   },
 
   /**
-   * Gia hạn phiên. Gọi ở mỗi thao tác thật của người dùng và ở mỗi vòng kiểm định kỳ.
+   * Gia hạn phiên. Chỉ gọi khi có thao tác thật hoặc đang làm đề, không gia hạn bằng kiểm tra nền.
    *
    * Không gọi ở đây thì phiên chết sau 5 phút kể từ lúc đăng nhập, kể cả khi người học
    * đang làm bài — đó là hành vi sai.
    */
   touch() {
     try {
-      if (!sessionStorage.getItem(this.TOKEN)) return;
+      if (!this.token()) return;
       sessionStorage.setItem(this.SEEN, String(Date.now()));
     } catch { /* không sao */ }
   },
@@ -210,7 +208,12 @@ const Accounts = {
   clear() {
     this.setToken('');
     this._me = null;
+    this._revision = (this._revision || 0) + 1;
     this.moderation = null;
+    try {
+      sessionStorage.removeItem(this.ME);
+      sessionStorage.removeItem(this.SESSION);
+    } catch { /* không có phiên lưu */ }
     /* `this.kicked` CỐ Ý không bị xoá ở đây: `refresh()` gọi `clear()` ngay sau khi biết
        mình bị đá, và màn hình cần đọc lại cờ đó để biết hiện gì. Xoá ở đây là tự xoá lý do
        ngay trước khi dùng. Cờ này được xoá ở `login()` khi vào được phiên mới. */
@@ -234,24 +237,17 @@ const Accounts = {
    * máy chủ** khi đang online, và `Progress` không được ghi đè lên nó.
    */
   current() {
-    /* Đang online mà không còn token nghĩa là phiên đã hết: quá 5 phút không thao tác,
-       hoặc bị đá ở máy khác. Bản sao hồ sơ trong `localStorage` không có hạn, nên nếu chỉ
-       dựa vào nó thì mở lại web sau một ngày vẫn thấy mình đang đăng nhập. Token là thứ
-       duy nhất có hạn; nó chết thì hồ sơ phải chết theo. */
-    if (!this.offline && !this.token()) {
-      this._me = null;
-      try { localStorage.removeItem(this.ME); } catch { /* không sao */ }
-      return null;
-    }
-    if (this._me) return this._localShape(this._me);
+    // Không dùng hồ sơ localStorage chung của máy làm bằng chứng đăng nhập.
+    if (!this.offline && !this.token()) return null;
     try {
-      const raw = JSON.parse(localStorage.getItem(this.ME) || 'null');
-      if (raw && raw.username) {
-        this._me = raw;
-        return this._localShape(raw);
-      }
-    } catch { /* hỏng: coi như chưa đăng nhập */ }
-    return null;
+      const me = this._me || JSON.parse(sessionStorage.getItem(this.ME) || 'null');
+      if (!me?.username) return null;
+      if (this.offline) {
+        if (me.server !== false || sessionStorage.getItem(this.SESSION) !== me.username) return null;
+      } else if (me.server !== true) return null;
+      this._me = me;
+      return this._localShape(me);
+    } catch { return null; }
   },
 
   /** Chuyển hồ sơ máy chủ sang hình dạng mà phần còn lại của web đang dùng. */
@@ -264,6 +260,7 @@ const Accounts = {
       lessons: Number(me.lessons) || 0,
       papers: Number(me.papers) || 0,
       best: Number(me.best) || 0,
+      created: me.created || 0,
       server: !this.offline && !!me.server,
       status: me.status || 'approved',
     };
@@ -288,7 +285,10 @@ const Accounts = {
     if (!/^[a-z0-9_]{3,24}$/.test(u)) {
       throw new Error('tên đăng nhập 3–24 ký tự, chỉ chữ thường, số và gạch dưới');
     }
-    if (String(password || '').length < 6) throw new Error('mật khẩu ít nhất 6 ký tự');
+    if (typeof password !== 'string' || password.length < 6 || password.length > 128) throw new Error('Mật khẩu cần từ 6 đến 128 ký tự.');
+    if (!this.offline && !String(display || '').trim()) throw new Error('Nhập tên hiển thị để thầy nhận ra bạn.');
+    display = String(display ?? u).normalize('NFC').trim().replace(/\s+/g, ' ');
+    if (display.length < 2 || display.length > 24) throw new Error('Tên hiển thị cần 2–24 ký tự.');
 
     /*
      * Kiểm tên lớp ngay tại client, trước khi gửi.
@@ -304,15 +304,16 @@ const Accounts = {
       throw new Error('tên lớp dạng 12A1, 12C12, 12D05 — chữ cái rồi số thứ tự');
     }
 
+    if (this._checking) throw new Error('Đang kiểm tra kết nối. Vui lòng chờ.');
     if (this.offline) return this._registerLocal({ username: u, password, display, cls: code });
 
-    const res = await fetch(this.api + '/api/quiz/auth/register', {
+    const res = await this.request('/register', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ username: u, password, display: String(display || '').trim(), cls: code }),
     });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error || 'không đăng ký được');
+    const { data } = res;
+    if (!res.ok || data.ok === false || data.status !== 'pending') throw new Error(data.error || 'Máy chủ chưa xác nhận đăng ký. Hãy kiểm tra lại.');
 
     return {
       username: data.username || u,
@@ -327,16 +328,18 @@ const Accounts = {
 
   async login(username, password) {
     const u = String(username || '').trim().toLowerCase();
-    if (!u) throw new Error('chưa nhập tên đăng nhập');
+    if (!u || !password) throw new Error('Nhập tên đăng nhập và mật khẩu.');
+    if (!/^[a-z0-9_]{3,24}$/.test(u)) throw new Error('Tên đăng nhập cần 3–24 ký tự: chữ không dấu, số hoặc gạch dưới.');
+    if (this._checking) throw new Error('Đang kiểm tra kết nối. Vui lòng chờ.');
 
     if (this.offline) return this._loginLocal(u, password);
 
-    const res = await fetch(this.api + '/api/quiz/auth/login', {
+    const res = await this.request('/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ username: u, password }),
     });
-    const data = await res.json().catch(() => ({}));
+    const { data } = res;
 
     if (!res.ok) {
       /* 403 có `status` riêng để giao diện phân biệt "chờ duyệt" với "sai mật khẩu" —
@@ -349,22 +352,21 @@ const Accounts = {
       throw err;
     }
 
+    if (data.ok === false || !data.token || !data.account?.username || data.account.username !== u) throw new Error('Máy chủ chưa xác nhận tài khoản. Vui lòng đăng nhập lại.');
+    this.clear();
     this.setToken(data.token);
+    if (!this.token()) throw new Error('Hãy cho phép trình duyệt lưu phiên rồi thử lại.');
     /* Phiên mới thì cờ bị-đá cũ không còn nghĩa — xoá để không hiện màn cũ. */
     this.kicked = null;
-    this._me = data.account || null;
-    try {
-      localStorage.setItem(this.ME, JSON.stringify(this._me || {}));
-    } catch { /* không sao */ }
-
-    return this._localShape(this._me || { username: u, display: u });
+    this._cacheProfile({ ...data.account, server: true });
+    return this._localShape(this._me);
   },
 
   logout() {
     const token = this.token();
     if (token && !this.offline) {
-      /* Không chờ: token là HMAC không trạng thái, máy chủ chỉ ghi log. */
-      fetch(this.api + '/api/quiz/auth/logout', {
+      this.request('/logout', {
+        keepalive: true,
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-account-token': token },
         body: '{}',
@@ -383,8 +385,8 @@ const Accounts = {
    * token đang dùng). Không nhận token mới thì người vừa đổi bị đá ra ở lần gọi kế tiếp.
    */
   async changePassword(oldPassword, newPassword) {
-    if (String(newPassword || '').length < 6) {
-      throw new Error('mật khẩu mới phải từ 6 ký tự');
+    if (typeof newPassword !== 'string' || newPassword.length < 6 || newPassword.length > 128) {
+      throw new Error('Mật khẩu mới cần 6–128 ký tự.');
     }
     if (newPassword === oldPassword) {
       throw new Error('mật khẩu mới trùng mật khẩu cũ');
@@ -392,14 +394,16 @@ const Accounts = {
 
     if (this.offline) return this._changePasswordLocal(oldPassword, newPassword);
 
-    const res = await fetch(this.api + '/api/quiz/auth/password', {
+    const token = this.token();
+    const res = await this.request('/password', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-account-token': this.token() },
       body: JSON.stringify({ oldPassword, newPassword }),
     });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error || 'không đổi được mật khẩu');
+    const { data } = res;
+    if (!res.ok || data.ok === false || !data.token) throw new Error(data.error || 'Chưa xác nhận được mật khẩu mới. Hãy đăng nhập lại.');
 
+    if (!token || token !== this.token()) throw new Error('Phiên đã thay đổi.');
     if (data.token) this.setToken(data.token);
     return data;
   },
@@ -433,81 +437,44 @@ const Accounts = {
    * điểm miễn phí vì wifi kém.
    */
   async pushProgress({ events, lessons, papers, best }) {
-    if (this.offline || !this.token()) return null;
+    const token = this.token();
+    if (this.offline || !token) return null;
     try {
-      const res = await fetch(this.api + '/api/quiz/auth/progress', {
+      const res = await this.request('/progress', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-account-token': this.token() },
+        headers: { 'Content-Type': 'application/json', 'x-account-token': token },
         body: JSON.stringify({ events: events || [], lessons, papers, best }),
       });
-      if (res.status === 401) {
-        /* Phân biệt hai chuyện: token hỏng (vào lại là xong) và phiên bị thay vì đăng nhập
-           ở máy khác (cần báo rõ, nếu không người học tưởng máy mình hỏng). */
-        let payload = null;
-        try { payload = await res.json(); } catch { payload = null; }
-        if (payload && payload.status === 'kicked') {
-          this.kicked = { at: Number(payload.kickedAt) || 0, reason: payload.error || '' };
-          this.clear();
-          this.kicked = { at: Number(payload.kickedAt) || 0, reason: payload.error || '' };
-          return null;
-        }
-        this.clear();
-        return null;
-      }
-      if (!res.ok) return null;
-      const data = await res.json();
-      if (data && Number.isFinite(data.points)) {
-        this._me = { ...(this._me || {}), ...data };
-        try {
-          localStorage.setItem(this.ME, JSON.stringify(this._me));
-        } catch { /* không sao */ }
-      }
+      const { data } = res;
+      if (this.token() !== token) return null;
+      if (res.status === 401) this._endSession(data);
+      if (res.status === 403 && data.moderation) this.moderation = data.moderation;
+      if (!res.ok || data.ok === false || !Number.isFinite(data.points)) return null;
+      this._cacheProfile({ ...this._me, points: data.points,
+        lessons: data.lessons ?? this._me?.lessons, papers: data.papers ?? this._me?.papers,
+        best: data.best ?? this._me?.best });
       return data;
-    } catch {
-      return null;
-    }
+    } catch { return null; }
   },
 
   /* ─────────────────────────────────────────────── bảng xếp hạng */
 
-  /** Bảng theo lớp, đọc từ máy chủ. Offline thì trả rỗng — không bịa số. */
-  async boardOfClass(code) {
-    if (this.offline) return [];
+  // null là không kết nối được, [] là bảng hợp lệ chưa có ai.
+  async _board(path) {
+    if (this.offline) return null;
     try {
-      const res = await fetch(this.api + '/api/quiz/auth/board?cls=' + encodeURIComponent(code || ''), {
-        cache: 'no-store',
-      });
-      if (!res.ok) return [];
-      const data = await res.json();
-      return Array.isArray(data.rows) ? data.rows : [];
-    } catch {
-      return [];
-    }
+      const res = await this.request(path, { cache: 'no-store' });
+      const { data } = res;
+      return res.ok && Array.isArray(data.rows) ? data.rows : null;
+    } catch { return null; }
   },
 
-  async boardAll() {
-    if (this.offline) return [];
-    try {
-      const res = await fetch(this.api + '/api/quiz/auth/board?limit=200', { cache: 'no-store' });
-      if (!res.ok) return [];
-      const data = await res.json();
-      return Array.isArray(data.rows) ? data.rows : [];
-    } catch {
-      return [];
-    }
-  },
+  BOARD_LIMIT: 500,
+  boardOfClass(code) { return this._board(`/board?limit=${this.BOARD_LIMIT}&cls=` + encodeURIComponent(code || '')); },
+  boardAll() { return this._board(`/board?limit=${this.BOARD_LIMIT}`); },
+  classSummary() { return this._board('/classes-board'); },
 
-  async classSummary() {
-    if (this.offline) return [];
-    try {
-      const res = await fetch(this.api + '/api/quiz/auth/classes-board', { cache: 'no-store' });
-      if (!res.ok) return [];
-      const data = await res.json();
-      return Array.isArray(data.rows) ? data.rows : [];
-    } catch {
-      return [];
-    }
-  },
+  hasLocalUser(username) { return Object.hasOwn(this.db().users, username); },
 
   /* ═══════════════════════════════════════════════ chế độ cũ (localStorage)
      Giữ nguyên để web vẫn học được khi máy chủ im lặng. Không có duyệt ở đây — đó là
@@ -531,17 +498,15 @@ const Accounts = {
     try {
       localStorage.setItem(this.KEY, JSON.stringify(this._db));
     } catch (e) {
-      console.warn('không lưu được tài khoản:', e.message);
+      this._db = null;
+      throw new Error('Không lưu được tài khoản. Hãy kiểm tra dung lượng trình duyệt.');
     }
   },
 
   async hash(password, salt) {
     const enc = new TextEncoder();
     if (!globalThis.crypto?.subtle) {
-      let h = 0;
-      const s = salt + password;
-      for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
-      return 'weak:' + h.toString(36);
+      throw new Error('Để dùng tài khoản trên máy, hãy mở trang qua HTTPS hoặc localhost.');
     }
     const key = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveBits']);
     const bits = await crypto.subtle.deriveBits(
@@ -574,7 +539,7 @@ const Accounts = {
     if (!db.classes[code]) {
       db.classes[code] = { code, name: 'Lớp ' + code };
     }
-    if (db.users[username]) throw new Error('tên đăng nhập đã có người dùng');
+    if (this.hasLocalUser(username) || username === '__proto__') throw new Error('tên đăng nhập đã có người dùng');
 
     const salt = this.salt();
     const pass = await this.hash(password, salt);
@@ -588,29 +553,25 @@ const Accounts = {
       role: 'student',
     };
     this.save();
-    /* Chỉ trả hình dạng công khai — `salt`/`pass` không rời khỏi tầng lưu trữ, và offline
-       cũng phải báo `pending` để cổng đăng ký hiện đúng màn "chờ duyệt". */
-    return { username, display: db.users[username].display, cls: code, pending: true, local: true };
+    return { ...this._startLocalSession(db.users[username]), local: true, pending: false };
+  },
+
+  _startLocalSession(user) {
+    this.clear();
+    this.kicked = null;
+    try { sessionStorage.setItem(this.SESSION, user.username); }
+    catch { throw new Error('Hãy cho phép trình duyệt lưu phiên rồi đăng nhập lại.'); }
+    this._cacheProfile({ username: user.username, display: user.display, cls: user.cls, created: user.created,
+      points: 0, status: 'approved', server: false });
+    return this._localShape(this._me);
   },
 
   async _loginLocal(username, password) {
     const user = this.db().users[username];
-    if (!user) throw new Error('sai tên đăng nhập hoặc mật khẩu');
+    if (!this.hasLocalUser(username)) throw new Error('sai tên đăng nhập hoặc mật khẩu');
     const got = await this.hash(password, user.salt);
     if (got !== user.pass) throw new Error('sai tên đăng nhập hoặc mật khẩu');
 
-    this._me = {
-      username: user.username,
-      display: user.display,
-      cls: user.cls,
-      points: 0,
-      status: 'approved',
-      server: false,   // tai khoan may nay: diem lay tu Progress, khong phai may chu
-    };
-    try {
-      localStorage.setItem(this.ME, JSON.stringify(this._me));
-      localStorage.setItem(this.SESSION, JSON.stringify({ u: username, at: new Date().toISOString() }));
-    } catch { /* không sao */ }
-    return this._localShape(this._me);
+    return this._startLocalSession(user);
   },
 };

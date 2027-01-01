@@ -1,123 +1,111 @@
+import { randomUUID } from "node:crypto";
 import fsp from "node:fs/promises";
 import path from "node:path";
-import { readJsonBody, sendJson, sendText } from "../http/bodyParser.js";
+import { readJsonBody, RequestError, sendJson, sendText } from "../http/bodyParser.js";
+import { writeAtomic } from "../store/stateStore.js";
 
-/**
- * Nhận góp ý và báo lỗi từ trang công khai.
- *
- * Mỗi báo cáo là một cặp tệp trong `admin-data/feedback/`:
- *
- *     2026-12-30T10-53-11_gopy.json     nội dung
- *     2026-12-30T10-53-11_gopy-1.png    ảnh đính kèm
- *
- * Cặp cùng tiền tố nên chép cả hai ra ngoài là gửi được cho người khác, không cần mở gì.
- *
- * Tên tệp do người gửi đặt: chỉ giữ phần mở rộng, không giữ tên gốc. Đó là chỗ duy nhất
- * một đường dẫn lạ có thể lọt vào thư mục, nên nó bị bỏ hẳn.
- */
+const MAX_FILES = 5;
+const MAX_BYTES = 4 * 1024 * 1024;
+
+function attachments(files = []) {
+  if (!Array.isArray(files) || files.length > MAX_FILES) {
+    throw new RequestError(400, "Tối đa 5 tệp.");
+  }
+  let total = 0;
+  return files.map((file) => {
+    if (typeof file?.data !== "string") throw new RequestError(400, "Thiếu dữ liệu tệp.");
+    // Buffer.from rất dễ dãi với ký tự lạ. FileReader luôn gửi base64 chuẩn có padding.
+    const bytes = Buffer.from(file.data, "base64");
+    if (bytes.toString("base64") !== file.data) throw new RequestError(400, "Dữ liệu tệp không hợp lệ.");
+    total += bytes.length;
+    if (total > MAX_BYTES) throw new RequestError(413, "Tổng dung lượng tệp vượt quá 4 MB.");
+    const name = typeof file.name === "string" ? file.name.slice(0, 255) : "tep";
+    const type = typeof file.type === "string" ? file.type.slice(0, 128) : "application/octet-stream";
+    const ext = path.extname(name).toLowerCase();
+    return { name, type, bytes, ext: /^\.(png|jpe?g|gif|webp|pdf|txt)$/.test(ext) ? ext : ".bin" };
+  });
+}
+
+/** Mỗi báo cáo có tên riêng, kể cả khi nhiều học sinh gửi trong cùng mili giây. */
 export function createFeedbackStream({ feedbackDir }) {
   return async function handleFeedback(req, res) {
-    let body;
-    try {
-      body = await readJsonBody(req);
-    } catch (err) {
-      sendJson(res, 400, { ok: false, error: err.message }, req);
-      return;
-    }
-
-    const text = String(body.text || "").trim();
-    if (text.length < 8) return sendJson(res, 400, { ok: false, error: "nội dung quá ngắn" }, req);
-    if (text.length > 4000) return sendJson(res, 400, { ok: false, error: "nội dung quá dài" }, req);
-
-    const files = Array.isArray(body.files) ? body.files : [];
-    if (files.length > 5) return sendJson(res, 400, { ok: false, error: "tối đa 5 tệp" }, req);
-
-    let total = 0;
-    for (const f of files) total += String(f.data || "").length * 0.75;
-    if (total > 4 * 1024 * 1024) return sendJson(res, 400, { ok: false, error: "tệp quá lớn" }, req);
-
-    await fsp.mkdir(feedbackDir, { recursive: true });
-
+    // 4 MiB sau giải mã + phần dư của base64 và JSON.
+    const body = await readJsonBody(req, 6 * 1024 * 1024);
+    const text = typeof body.text === "string" ? body.text.trim() : "";
+    if (text.length < 8 || text.length > 4000) throw new RequestError(400, "Nội dung cần từ 8 đến 4.000 ký tự.");
+    const files = attachments(body.files);
     const kind = body.kind === "baoloi" ? "baoloi" : "gopy";
-    const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
-    const base = `${stamp}_${kind}`;
-
+    const at = new Date().toISOString();
+    const id = `${at.slice(0, -1).replace(/[:.]/g, "-")}_${kind}_${randomUUID()}`;
     const record = {
-      id: base,
-      kind,
-      text,
-      severity: body.severity || "",
-      env: body.env || "",
-      page: body.page || "",
-      at: body.at || new Date().toISOString(),
+      id, kind, text, at,
+      severity: typeof body.severity === "string" ? body.severity.slice(0, 64) : "",
+      env: typeof body.env === "string" ? body.env.slice(0, 512) : "",
+      page: typeof body.page === "string" ? body.page.slice(0, 2048) : "",
       files: [],
     };
-
-    for (let i = 0; i < files.length; i += 1) {
-      const f = files[i];
-      const name = String(f.name || "tep");
-      const ext = (name.match(/\.[A-Za-z0-9]{1,5}$/) || [""])[0].toLowerCase();
-      const type = String(f.type || "application/octet-stream");
-      const safeExt = /^\.(png|jpe?g|gif|webp|pdf|txt)$/.test(ext) ? ext : ".bin";
-      const onDisk = `${base}-${i + 1}${safeExt}`;
-      try {
-        await fsp.writeFile(path.join(feedbackDir, onDisk), Buffer.from(String(f.data || ""), "base64"));
-        record.files.push({ name, type, disk: onDisk });
-      } catch (err) {
-        record.files.push({ name, type, error: String(err.message) });
-      }
+    if (typeof body.at === "string" && Number.isFinite(Date.parse(body.at))) {
+      record.submittedAt = new Date(body.at).toISOString();
     }
 
-    await fsp.writeFile(path.join(feedbackDir, base + ".json"), JSON.stringify(record, null, 2), "utf8");
-
-    sendJson(res, 200, { ok: true, id: base, saved: record.files.length }, req);
-  };
-}
-
-/** Đọc danh sách góp ý, mới nhất trước. */
-export function createFeedbackReader({ feedbackDir }) {
-  return async function listFeedback() {
-    const rows = [];
+    await fsp.mkdir(feedbackDir, { recursive: true });
     try {
-      const names = await fsp.readdir(feedbackDir);
-      for (const n of names) {
-        if (!n.endsWith(".json")) continue;
-        try {
-          rows.push(JSON.parse(await fsp.readFile(path.join(feedbackDir, n), "utf8")));
-        } catch {
-          /* tệp hỏng: bỏ qua thay vì làm hỏng cả danh sách */
-        }
+      for (const [i, { name, type, bytes, ext }] of files.entries()) {
+        const disk = `${id}-${i + 1}${ext}`;
+        await writeAtomic(path.join(feedbackDir, disk), bytes);
+        record.files.push({ name, type, disk });
       }
-    } catch {
-      /* chưa có góp ý nào */
+      // JSON là dấu hiệu báo cáo đã đủ: không hiện bản ghi thiếu ảnh cho quản trị.
+      await writeAtomic(path.join(feedbackDir, id + ".json"), JSON.stringify(record, null, 2));
+    } catch (err) {
+      await Promise.allSettled(record.files.map(({ disk }) => fsp.unlink(path.join(feedbackDir, disk))));
+      throw err;
     }
-    rows.sort((a, b) => String(b.at).localeCompare(String(a.at)));
-    return rows;
+    sendJson(res, 200, { ok: true, id, saved: record.files.length }, req);
   };
 }
 
-/** Phục vụ một tệp đính kèm. Tên bị kiểm chặt để không đi ngược thư mục. */
+/** Tên bắt đầu bằng thời điểm nhận: phân trang trước khi đọc các tệp JSON. */
+export function createFeedbackReader({ feedbackDir }) {
+  return async function listFeedback({ limit = 50, offset = 0 } = {}) {
+    let names;
+    try {
+      names = (await fsp.readdir(feedbackDir)).filter((n) => n.endsWith(".json")).sort().reverse();
+    } catch (err) {
+      if (err.code !== "ENOENT") throw err;
+      names = [];
+    }
+    const rows = [];
+    for (const name of names.slice(offset, offset + limit)) {
+      try {
+        const row = JSON.parse(await fsp.readFile(path.join(feedbackDir, name), "utf8"));
+        if (row && typeof row.text === "string" && Array.isArray(row.files)) rows.push(row);
+      } catch (err) {
+        // Một báo cáo cũ hỏng hoặc vừa bị xoá không làm mất cả trang.
+        if (!(err instanceof SyntaxError) && err.code !== "ENOENT") throw err;
+      }
+    }
+    return { rows, total: names.length, limit, offset, hasMore: offset + limit < names.length };
+  };
+}
+
+/** Phục vụ một tệp đính kèm, không đọc tệp trạng thái hay bản ghi JSON. */
 export async function serveFeedbackFile(feedbackDir, name, res) {
-  if (!/^[A-Za-z0-9._-]+$/.test(name || "")) {
-    sendText(res, 400, "tên tệp không hợp lệ");
-    return;
-  }
-  const full = path.join(feedbackDir, name);
-  if (!full.startsWith(feedbackDir)) {
-    sendText(res, 400, "đường dẫn không hợp lệ");
-    return;
+  if (!/^[A-Za-z0-9_-]+-\d+\.(png|jpe?g|gif|webp|pdf|txt|bin)$/i.test(name || "")) {
+    return sendText(res, 400, "tên tệp không hợp lệ");
   }
   try {
-    const buf = await fsp.readFile(full);
-    const ext = path.extname(full).toLowerCase();
+    const buf = await fsp.readFile(path.join(feedbackDir, name));
+    const ext = path.extname(name).toLowerCase();
     const type = {
       ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
       ".gif": "image/gif", ".webp": "image/webp", ".pdf": "application/pdf",
       ".txt": "text/plain; charset=utf-8",
     }[ext] || "application/octet-stream";
     res.writeHead(200, { "Content-Type": type, "Content-Length": buf.length, "Cache-Control": "no-store" });
-    res.end(buf);
-  } catch {
+    res.end(res.req?.method === "HEAD" ? undefined : buf);
+  } catch (err) {
+    if (err.code !== "ENOENT") throw err;
     sendText(res, 404, "không thấy tệp");
   }
 }

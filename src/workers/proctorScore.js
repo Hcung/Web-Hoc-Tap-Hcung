@@ -19,7 +19,7 @@
  *   tự động hoá   +0,50 một lần
  *   đồng hồ chỉnh +0,25
  *
- * Tổng ba lớp theo trọng số 0,35 / 0,30 / 0,35, rồi hạ trần mastery:
+ * Cộng tín hiệu của cả ba lớp, giới hạn tổng ở 1 rồi hạ trần mastery:
  *
  *   trần = 100 − 45 × nghi ngờ,  sàn 45
  *
@@ -61,12 +61,13 @@ function tally(events) {
 
   for (const ev of Array.isArray(events) ? events.slice(0, 40) : []) {
     if (!ev) continue;
-    const a = String(ev.action || ev.kind || ev.type || "").toLowerCase();
+    const a = String(ev.action || ev.kind || ev.type || "").trim().toLowerCase().replace(/[ .:-]+/g, "_");
 
-    if (/hidden|tab|visibility/.test(a)) c.hidden += 1;
-    else if (/blur|focus/.test(a)) c.blur += 1;
-    else if (/fullscreen/.test(a)) c.fullscreen += 1;
-    else if (/copy|cut/.test(a)) c.copy += 1;
+    // Nhận lại focus, hiện tab hoặc vào toàn màn hình không phải rời bài thi.
+    if (["hidden", "tab_hidden", "visibility_hidden", "document_hidden", "tab_switch", "tab_leave"].includes(a)) c.hidden += 1;
+    else if (["blur", "window_blur", "focus_lost", "lost_focus"].includes(a)) c.blur += 1;
+    else if (["fullscreen_exit", "exit_fullscreen", "fullscreen_exited", "fullscreen_off"].includes(a)) c.fullscreen += 1;
+    else if (/(^|_)(copy|cut)($|_)/.test(a)) c.copy += 1;
     else if (/paste/.test(a)) c.paste += 1;
     else if (/webdriver|automation/.test(a)) c.automation = true;
     else if (/clock|skew/.test(a)) c.clock = true;
@@ -136,7 +137,7 @@ export function scoreSession({ events, stats, currentQuestion }) {
     rhythm += 0.30;
     why.push("trả lời nhanh hơn cả đọc đề");
   }
-  if (seconds > 0 && chars > 120 && seconds / Math.max(20, chars) < 0.02) {
+  if (seconds > 0 && seconds <= SLOW_LIMIT && chars > 120 && seconds / chars < 0.02) {
     rhythm += 0.25;
     why.push("tốc độ đọc bất thường");
   }
@@ -144,7 +145,6 @@ export function scoreSession({ events, stats, currentQuestion }) {
     rhythm += Math.min(0.10 * (c.fast - 4), 0.45);
     why.push(`${c.fast} câu liên tiếp quá nhanh`);
   }
-  if (seconds > SLOW_LIMIT) rhythm += 0.05;
   rhythm = Math.min(1, rhythm);
 
   /* ── lớp 3: nội dung ── */
@@ -170,14 +170,10 @@ export function scoreSession({ events, stats, currentQuestion }) {
    */
   const raw = env + rhythm + content;
   const suspicion = Math.round(Math.min(1, Math.max(0, raw)) * 100) / 100;
-  const cap = Math.max(45, Math.round((100 - 45 * suspicion) * 10) / 10);
+  const silent = suspicion < SILENT;
+  const cap = silent ? 100 : Math.max(45, Math.round((100 - 45 * suspicion) * 10) / 10);
 
-  return {
-    suspicion,
-    cap,
-    reasons: why,
-    silent: suspicion < SILENT,
-  };
+  return { suspicion, cap, reasons: silent ? [] : why, silent };
 }
 
 /** Gộp trần mới vào trần cũ: lấy mức xấu nhất, không lấy trung bình. */

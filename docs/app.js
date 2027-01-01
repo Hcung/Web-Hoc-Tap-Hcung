@@ -127,31 +127,28 @@ function fmtTime(s) {
 
 /* ─────────────────────────────────────────────── điều hướng */
 
+function leaveActivity() {
+  clearInterval(window.__qt);
+  clearInterval(window.__et);
+  clearInterval(window.__st);
+  Object.assign(State, { question: null, wrongMode: false, reviewQueue: null, answered: false,
+    exam: null, sprint: null, sprintAnswers: {}, sprintStarted: 0 });
+}
+
 function go(track, subject, stage) {
-  /* Gia hạn phiên ở mỗi lần chuyển màn: một cái bấm là một bằng chứng người học còn ngồi đó. */
-  if (typeof Accounts !== 'undefined' && Accounts.touch) Accounts.touch();
-  Nav.tab = 'home';
-  Nav.track = track || '';
-  Nav.subject = subject || '';
-  Nav.stage = stage || '';
-  State.exam = null;
+  leaveActivity();
+  Object.assign(Nav, { tab: 'home', track: track || '', subject: subject || '', stage: stage || '' });
   paint();
 }
 
-/** Chuyển tab phụ: vinh danh, đấu trường, tiếng Anh, tiến độ. */
 function goTab(tab) {
-  if (typeof Accounts !== 'undefined' && Accounts.touch) Accounts.touch();
-  Nav.tab = tab;
-  Nav.track = '';
-  Nav.subject = '';
-  Nav.stage = '';
-  State.exam = null;
-  State.sprint = null;
-  State.question = null;
+  leaveActivity();
+  Object.assign(Nav, { tab, track: '', subject: '', stage: '' });
   paint();
 }
 
 function hashOf() {
+  if (Nav.tab === 'library') return Revision.url();
   if (Nav.tab !== 'home') return '#' + Nav.tab;
   const p = ['#' + (Nav.track || 'home')];
   if (Nav.subject) p.push(Nav.subject);
@@ -162,13 +159,14 @@ function hashOf() {
 /* Các tab phụ mở được bằng hash. `progress` đã bỏ khỏi danh sách này vì nút của nó
    đang ẩn (xem index.html). Muốn bật lại: thêm 'progress' vào đây VÀ bỏ `hidden` ở nút. */
 const TABS_HIDDEN = ['progress'];
-const TABS = ['board', 'arena', 'english', 'gopy'];
+const TABS = ['board', 'arena', 'english', 'gopy', 'profile', 'library'];
 
 function fromHash() {
   const raw = (location.hash || '#home').replace(/^#/, '');
   const [first, subject, stage] = raw.split('/');
 
   if (TABS.includes(first)) {
+    if (first === 'library') Revision.route(subject, stage);
     Nav.tab = first;
     Nav.track = '';
     Nav.subject = '';
@@ -177,9 +175,10 @@ function fromHash() {
   }
 
   Nav.tab = 'home';
-  Nav.track = TRACKS[first] ? first : '';
-  Nav.subject = Nav.track && SUBJ[subject] ? subject : '';
-  Nav.stage = Nav.subject ? (stage || '') : '';
+  Nav.track = Object.hasOwn(TRACKS, first) ? first : '';
+  Nav.subject = Nav.track && TRACKS[first].subjects.includes(subject) ? subject : '';
+  Nav.stage = Nav.subject && stagesFor(Nav.track).some(s => s.id === stage) ? stage : '';
+  if (Nav.stage === 'advanced' && !Progress.state(Nav.subject).advancedOpen) Nav.stage = 'basic';
 }
 
 /**
@@ -191,12 +190,20 @@ function paint(push = true) {
   v.innerHTML = '';
 
   const tab = Nav.tab || 'home';
-  $$('.tab').forEach((t) => t.classList.toggle('active', t.dataset.go === tab));
+  $$('.tab').forEach(t => {
+    const selected = t.dataset.go === (tab === 'library' ? 'home' : tab);
+    t.classList.toggle('active', selected);
+    t.setAttribute('aria-selected', String(selected));
+  });
+  v.classList.toggle('dashboard', tab === 'home' && !Nav.track);
+  v.dataset.page = tab;
   /* Đang làm đề thì thanh trên thu lại (app.css, `body.exam-mode`): mỗi pixel dành cho
      thanh tab là một pixel lấy của câu hỏi. */
   document.body.classList.toggle('exam-mode', !!State.exam);
 
   if (tab === 'board') renderBoard(v);
+  else if (tab === 'library') Revision.show(v);
+  else if (tab === 'profile') renderProfile(v);
   else if (tab === 'arena') renderArena(v);
   else if (tab === 'english') renderEnglish(v);
   else if (tab === 'progress') renderProgress(v);
@@ -205,7 +212,10 @@ function paint(push = true) {
 
   if (push) {
     const want = hashOf();
-    if (location.hash !== want) history.replaceState(null, '', want);
+    if (location.hash !== want) {
+      if (location.hash) history.pushState(null, '', want);
+      else history.replaceState(null, '', want);
+    }
   }
   window.scrollTo({ top: 0, behavior: 'auto' });
 
@@ -240,43 +250,6 @@ function render(root) {
   return renderSubject(root);
 }
 
-function renderTracks(root) {
-  const me = (typeof Accounts !== 'undefined') ? Accounts.current() : null;
-  /* Tai khoan may chu -> diem may chu cong phan local chua doi xung (id da gui thi
-     server khong cong trung, nen cong truoc van an toan). Offline -> diem Progress. */
-  const localPts = Progress.state('').points;
-  const pts = (me && me.server) ? round2((Number(me.points) || 0) + localPts) : localPts;
-  const head = el('div', 'sect-title');
-  head.innerHTML = `<h2>Chọn phần để học</h2>
-    <span class="sub">${pts.toFixed(2)} điểm · lộ trình mở dần theo điểm thi</span>`;
-  root.appendChild(head);
-
-  const box = el('div', 'tracks');
-  Object.entries(TRACKS).forEach(([id, t]) => {
-    const b = el('button', 'track');
-    b.style.setProperty('--tone', t.tone);
-
-    /* con số thật, không phải lời quảng cáo */
-    let meta = '';
-    if (id === 'tn') {
-      const idx = Data.index();
-      meta = `<span>${idx.length} đề</span><span>tạo đề ngẫu nhiên</span>`;
-    } else {
-      const lessons = Object.keys(Progress.load().lessons || {}).length;
-      meta = `<span>${t.subjects.length} môn</span><span>${lessons} bài đã học</span>`;
-    }
-
-    b.innerHTML = `
-      <span class="track-num">${t.num}</span>
-      <b>${esc(t.name)}</b>
-      <p>${esc(t.desc)}</p>
-      <div class="track-meta">${meta}</div>`;
-    b.addEventListener('click', () => go(id, '', ''));
-    box.appendChild(b);
-  });
-  root.appendChild(box);
-}
-
 /* ─────────────────────────────────────────────── tầng 2: môn */
 
 function renderSubjects(root) {
@@ -289,6 +262,7 @@ function renderSubjects(root) {
   root.appendChild(el('div', 'sect-title',
     `<h2>${esc(t.name)}</h2><span class="sub">chọn môn để vào bài</span>`));
 
+  if (t.term) Revision.link(root, t.term);
   const grid = el('div', 'subj-grid');
   t.subjects.forEach((id) => {
     const s = Progress.state(id);
@@ -296,9 +270,9 @@ function renderSubjects(root) {
      * Đếm theo học kỳ, không đếm toàn bộ. Trước đây ô môn ghi "12 bài" trong khi lộ trình
      * HK2 chỉ có 0 câu HK2 — con số đó chỉ đúng khi mở Tổng hợp, còn ở HK1/HK2 nó nói dối.
      */
-    const counts = Data.termCounts(id);
-    const inTerm = t.term ? (t.term === 'hk1' ? counts.hk1 : counts.hk2) : counts.hk1 + counts.hk2 + counts.none;
-    const lessons = t.term ? Data.topicsOfTerm(id, t.term).length : Data.topicsOf(id).length;
+    const pool = Nav.track === 'tn' ? examPool(id) : Data.questionsFor(id, t.term);
+    const inTerm = pool.length;
+    const lessons = new Set(pool.map(q => q.topic?.trim()).filter(Boolean)).size;
 
     const b = el('button', 'subj');
     const warn = (t.term && inTerm === 0)
@@ -341,6 +315,14 @@ function renderSubject(root) {
   const subj = Nav.subject;
   const st = Progress.state(subj);
 
+  if (State.exam) return renderExamPaper(root);
+  /* Khi đang làm một câu, màn hình chỉ còn câu đó. Các lựa chọn thuộc màn trước — để
+     chúng lại phía trên là thứ làm trang rối. */
+  if (State.question && State.question.subject === subj
+      && (Nav.stage === 'lesson' || Nav.stage === 'chapter')) {
+    return renderLessonFocus(root, subj, Nav.stage);
+  }
+
   crumb(root, [
     { text: 'Trang chủ', go: () => go('', '', '') },
     { text: t.name, go: () => go(Nav.track, '', '') },
@@ -349,7 +331,7 @@ function renderSubject(root) {
 
   const head = el('div', 'sect-title');
   head.innerHTML = `<h2>${esc(sname(subj))} · ${esc(t.name)}</h2>
-    <span class="sub">${st.points.toFixed(2)} điểm · ${st.lessons} bài · cao nhất ${st.best.toFixed(2)}/10</span>`;
+    <span class="sub"><span data-current-points>${currentPoints().toFixed(2)}</span> điểm · ${st.lessons} bài · cao nhất ${st.best.toFixed(2)}/10</span>`;
   root.appendChild(head);
 
   /* bốn bước */
@@ -372,13 +354,6 @@ function renderSubject(root) {
   });
   root.appendChild(bar);
 
-  /* Khi đang làm một câu, màn hình chỉ còn câu đó. Các lựa chọn thuộc màn trước — để
-     chúng lại phía trên là thứ làm trang rối. */
-  if (State.question && State.question.subject === subj
-      && (Nav.stage === 'lesson' || Nav.stage === 'chapter')) {
-    return renderLessonFocus(root, subj, Nav.stage);
-  }
-
   /* nội dung của bước đang chọn */
   const box = el('div');
   root.appendChild(box);
@@ -398,20 +373,22 @@ function renderLessonFocus(root, subj, stage) {
   const me = State.question;
 
   const head = el('div', 'focus-head');
-  const back = el('button', 'btn ghost sm', '← ' + (stage === 'lesson' ? 'Danh sách bài' : 'Danh sách chương'));
-  back.addEventListener('click', () => {
-    State.question = null;
-    paint(false);
-  });
+  const back = el('button', 'btn ghost sm', stage === 'lesson' ? 'Danh sách bài' : 'Danh sách chương');
+  back.addEventListener('click', closeLesson);
   head.appendChild(back);
 
+  const queue = State.reviewQueue;
   const title = el('span', 'focus-title');
-  title.textContent = me.topic || sname(subj);
+  title.textContent = queue
+    ? `${State.wrongMode ? 'Ôn câu sai' : me.topic} · ${queue.index + 1}/${queue.items.length}`
+    : me.topic || sname(subj);
   head.appendChild(title);
 
-  const next = el('button', 'btn sm', 'Câu khác');
-  next.addEventListener('click', () => openLesson(subj, me.topic));
-  head.appendChild(next);
+  if (!queue || queue.index + 1 < queue.items.length) {
+    const next = el('button', 'btn sm', queue ? 'Câu tiếp' : 'Câu khác');
+    next.addEventListener('click', () => queue ? advanceReview() : openLesson(subj, me.topic));
+    head.appendChild(next);
+  }
   root.appendChild(head);
 
   const card = el('section', 'card');
@@ -449,7 +426,7 @@ function renderLessonStage(box, subj, stage) {
   }
 
   const card = el('section', 'card');
-  const wrongN = Progress.wrongCount();
+  const wrongN = reviewQuestions(subj).length;
   card.innerHTML = `<div class="card-h"><h3>${stage === 'lesson' ? 'Bài' : 'Chương'} · ${topics.length}</h3>
     <span class="spacer"></span>
     ${wrongN ? `<button class="btn sm" id="wrong-btn">Câu sai (${wrongN})</button>` : ''}
@@ -478,57 +455,59 @@ function renderLessonStage(box, subj, stage) {
 
 }
 
-/**
- * Ôn câu sai của một môn: lấy câu sai trong sổ, làm lại từng câu.
- *
- * Không mở đề mới. Mục đích là gặp lại đúng câu đã sai, vì đó là chỗ kiến thức còn hụt —
- * làm đề mới chỉ lướt qua chỗ yếu chứ không bắt nó đứng lại. Câu làm đúng sẽ tự gỡ khỏi sổ.
- */
-function openWrongReview(subj) {
-  const list = Progress.wrongList().filter((w) => w.subject === subj);
-  if (!list.length) {
-    toast('Chưa có câu sai nào ở môn này', 'ok');
-    return;
-  }
+// Nhãn và danh sách dùng cùng bộ lọc: không tính môn khác, học kỳ khác hay id đã bỏ.
+function reviewQuestions(subj) {
+  const term = TRACKS[Nav.track]?.term || '';
+  const byId = new Map(Data.questionsFor(subj, term).map((q) => [q.id, q]));
+  return Progress.wrongList().filter((w) => w.subject === subj)
+    .map((w) => byId.get(w.id)).filter(Boolean);
+}
 
-  /* Lấy lại câu thật từ ngân hàng theo id; bỏ những id không còn trong ngân hàng
-     (đề đã sửa, câu đã xoá). */
-  const bank = Data.bank();
-  const byId = new Map(bank.map((q) => [q.id, q]));
-  const pool = list.map((w) => byId.get(w.id)).filter(Boolean);
-  if (!pool.length) {
-    toast('Câu sai đã cũ, ngân hàng không còn câu đó', 'bad');
-    return;
-  }
+function closeLesson() {
+  clearInterval(window.__qt);
+  State.question = null;
+  State.reviewQueue = null;
+  State.wrongMode = false;
+  paint(false);
+}
 
-  const q = pool[0];
+function showLessonQuestion(q) {
   State.question = q;
   State.answered = false;
   State.started = Date.now();
-  State.wrongMode = true;
   paint(false);
-  window.scrollTo({ top: 0, behavior: 'auto' });
+}
+
+function openWrongReview(subj) {
+  const items = reviewQuestions(subj);
+  if (!items.length) { toast('Không còn câu sai trong phần này.', 'ok'); return; }
+  // Chốt một lượt. Câu sai lại vẫn ở trong sổ, không quay vòng vô hạn ở lượt này.
+  State.wrongMode = true;
+  State.reviewQueue = { items, index: 0, correct: 0 };
+  showLessonQuestion(items[0]);
+}
+
+function advanceReview() {
+  const queue = State.reviewQueue;
+  if (!queue) return;
+  if (++queue.index < queue.items.length) return showLessonQuestion(queue.items[queue.index]);
+  const remaining = State.wrongMode ? reviewQuestions(State.question.subject).length : 0;
+  toast(`Đúng ${queue.correct}/${queue.items.length} câu.` + (remaining ? ` Còn ${remaining} câu cần ôn.` : ''), 'ok');
+  closeLesson();
 }
 
 function openLesson(subj, topic) {
-  /*
-   * Chọn câu trong **đúng học kỳ** của lộ trình đang mở. Thiếu bước lọc này thì mở bài từ
-   * HK1 vẫn có thể bốc trúng câu HK2 cùng tên chủ đề — và người học nhận câu chưa học.
-   */
-  const track = TRACKS[Nav.track] || {};
-  const term = track.term || '';
-  const pool = Data.bank().filter((x) =>
-    x.subject === subj && x.topic === topic && (!term || x.term === term)
-  );
-  if (!pool.length) { toast('Bài này chưa có câu cho học kỳ đang chọn', 'bad'); return; }
-
-  const q = pool[Math.floor(Math.random() * pool.length)];
-  State.question = q;
-  State.answered = false;
-  State.started = Date.now();
-
-  paint(false);
-  window.scrollTo({ top: 0, behavior: 'auto' });
+  const term = TRACKS[Nav.track]?.term || '';
+  const items = Data.questionsFor(subj, term).filter((q) => q.topic?.trim() === topic.trim());
+  if (!items.length) { toast('Bài này chưa có câu cho học kỳ đang chọn', 'bad'); return; }
+  State.wrongMode = false;
+  if (Nav.stage === 'chapter') {
+    State.reviewQueue = { items, index: 0, correct: 0 };
+    return showLessonQuestion(items[0]);
+  }
+  State.reviewQueue = null;
+  const pool = items.length > 1 ? items.filter((q) => q.id !== State.question?.id) : items;
+  showLessonQuestion(pool[Math.floor(Math.random() * pool.length)]);
 }
 
   /*
@@ -570,6 +549,7 @@ function openLesson(subj, topic) {
 
   /** Vẽ hình (hoặc báo thiếu) vào `host`. Một chỗ duy nhất cho cả ba màn. */
   function mountFigure(host, q) {
+    if (q.revision) return Revision.supplement(host, q.supplement);
     let html = "";
     /* Bảng đã dựng lại tay cho những câu mà bản trích PDF làm phẳng mất bảng.
        Đặt trước mọi nguồn khác: đây là bản đã đối chiếu với đề gốc. */
@@ -645,10 +625,14 @@ function renderQuestion(card, q) {
       ['D', 'S'].forEach((v) => {
         const b = el('button', 'tf-b');
         b.textContent = v === 'D' ? 'Đúng' : 'Sai';
+        b.setAttribute('aria-pressed', 'false');
+        b.setAttribute('aria-label', `Ý ${s.key}: ${b.textContent}`);
         b.addEventListener('click', () => {
           marks[s.key] = v === 'D' ? 'Đ' : 'S';
-          $$('.tf-b', tg).forEach((n) => n.classList.remove('on'));
-          b.classList.add('on');
+          $$('.tf-b', tg).forEach((n) => {
+            n.classList.toggle('on', n === b);
+            n.setAttribute('aria-pressed', String(n === b));
+          });
         });
         tg.appendChild(b);
       });
@@ -670,6 +654,7 @@ function renderQuestion(card, q) {
     inp.placeholder = 'Nhập đáp án…';
     inp.type = 'text';
     inp.inputMode = 'text';
+    inp.setAttribute('aria-label', 'Đáp án câu hỏi');
     card.appendChild(inp);
     const act = el('div', 'q-actions');
     const goBtn = el('button', 'btn primary', 'Trả lời');
@@ -677,7 +662,7 @@ function renderQuestion(card, q) {
       if (!inp.value.trim()) { toast('Chưa nhập đáp án', 'bad'); return; }
       answer(inp.value.trim());
     });
-    inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') goBtn.click(); });
+    inp.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) goBtn.click(); });
     act.appendChild(goBtn);
     card.appendChild(act);
   }
@@ -701,30 +686,19 @@ function answer(given) {
   const q = State.question;
   const ok = Grade.check(q.type, q.answer, given);
   const card = $('#q-card');
+  $$('button, input', card).forEach((n) => { n.disabled = true; });
+  if (ok && State.reviewQueue) State.reviewQueue.correct += 1;
 
   if (q.type === 'mcq') {
     $$('.opt', card).forEach((n) => {
       const k = $('.opt-key', n).textContent.trim();
-      n.disabled = true;
-      if (k === q.answer) n.classList.add('right');
+      if (k === Grade.letter(q.answer)) n.classList.add('right');
       else if (k === given) n.classList.add('wrong');
     });
   }
 
-  const fb = el('div', 'feedback ' + (ok ? 'ok' : 'bad'));
-  fb.innerHTML = `<h4>${ok ? '✓ Chính xác' : '✕ Chưa đúng — đáp án ' + esc(q.answer)}</h4>`;
-  if (q.formula) {
-    const f = el('div', 'formula');
-    f.textContent = q.formula;
-    fb.appendChild(f);
-  }
-  if (q.explain) {
-    const p = document.createElement('p');
-    p.textContent = q.explain;
-    fb.appendChild(p);
-  }
+  const fb = Practice.feedback(q, given, ok);
   card.appendChild(fb);
-  typeset(fb);
 
   const got = Progress.finishLesson(q.subject, q.topic, ok);
   /* Sổ câu sai: ghi khi sai, gỡ khi đã làm đúng lại. Không ghi gì cho câu làm đúng
@@ -732,7 +706,7 @@ function answer(given) {
   if (ok) Progress.clearWrong(q.id, q.subject, q.topic);
   else Progress.markWrong(q, q.subject, q.topic);
   if (got > 0) {
-    toast('+' + got.toFixed(2) + ' điểm mastery · xong bài', 'ok');
+    toast('+' + got.toFixed(2) + ' điểm tích luỹ · xong bài', 'ok');
     /* Đẩy lên máy chủ với id ổn định: cùng một bài luôn sinh cùng một id, nên gửi lại sau
        khi mất mạng không cộng hai lần. */
     ServerSync.push({
@@ -744,52 +718,18 @@ function answer(given) {
   }
 
   const act = el('div', 'q-actions');
-  /* Đang ôn câu sai: nút kế tiếp phải lấy câu sai tiếp theo, không nhảy sang câu mới
-     cùng bài — nếu không thì bấm "Câu khác" là thoát khỏi chế độ ôn mà không biết. */
-  if (State.wrongMode) {
-    const more = Progress.wrongList().filter((w) => w.subject === q.subject && w.id !== q.id);
-    const nextWrong = el('button', 'btn primary',
-      more.length ? `Câu sai tiếp (${more.length})` : 'Xong câu sai');
-    nextWrong.addEventListener('click', () => {
-      if (!more.length) {
-        State.wrongMode = false;
-        State.question = null;
-        toast('Đã làm hết câu sai của môn này', 'ok');
-        paint(false);
-        return;
-      }
-      const bank = Data.bank();
-      const byId = new Map(bank.map((x) => [x.id, x]));
-      const nextQ = more.map((w) => byId.get(w.id)).find(Boolean);
-      if (!nextQ) { State.wrongMode = false; State.question = null; paint(false); return; }
-      State.question = nextQ;
-      State.answered = false;
-      State.started = Date.now();
-      paint(false);
-      window.scrollTo({ top: 0, behavior: 'auto' });
-    });
-    act.appendChild(nextWrong);
-
-    const back = el('button', 'btn ghost', 'Thoát ôn câu sai');
-    back.addEventListener('click', () => {
-      State.wrongMode = false;
-      State.question = null;
-      paint(false);
-    });
-    act.appendChild(back);
-    card.appendChild(act);
-    paintPoints(fb);
-    return;
+  if (State.reviewQueue) {
+    const { items, index } = State.reviewQueue;
+    const next = el('button', 'btn primary', index + 1 < items.length ? 'Câu tiếp theo' : 'Kết thúc lượt ôn');
+    next.addEventListener('click', advanceReview);
+    act.appendChild(next);
+  } else {
+    const next = el('button', 'btn primary', 'Câu khác cùng bài');
+    next.addEventListener('click', () => openLesson(q.subject, q.topic));
+    act.appendChild(next);
   }
-
-  const next = el('button', 'btn primary', 'Câu khác cùng bài');
-  next.addEventListener('click', () => openLesson(q.subject, q.topic));
-  const other = el('button', 'btn ghost', 'Bài khác');
-  other.addEventListener('click', () => {
-    State.question = null;
-    paint(false);
-  });
-  act.appendChild(next);
+  const other = el('button', 'btn ghost', State.reviewQueue ? 'Thoát lượt ôn' : 'Bài khác');
+  other.addEventListener('click', closeLesson);
   act.appendChild(other);
   card.appendChild(act);
 
@@ -799,163 +739,100 @@ function answer(given) {
 /* ─────────────────────────────────────────────── đề thi */
 
 function renderExamStage(box, subj, stage) {
-  if (State.exam) return renderExamPaper(box, subj);
-
+  if (State.exam) return renderExamPaper(box);
+  renderExamDraft(box);
   if (Nav.track === 'tn') return renderExamGenerator(box, subj, stage);
-
-  /* HK2 và tổng hợp: chọn đề có sẵn */
-  const listBox = el('div');
-  listBox.innerHTML = '<div class="skel" style="height:120px"></div>';
-
-  /* Học kỳ bằng nút, không dùng `select`: chỉ có hai ba lựa chọn, hiện hết thì nhanh hơn. */
-  box.appendChild(el('div', 'pick-head', 'Học kỳ của đề'));
-  const row = el('div', 'pick-row');
-  let curTerm = '';
-
-  const opts = [['', 'Tất cả']].concat(Object.entries(TERM));
-  const btns = [];
-  opts.forEach(([k, label]) => {
-    const b = el('button', 'pick pick-sm' + (curTerm === k ? ' on' : ''), esc(label));
-    b.addEventListener('click', () => {
-      curTerm = k;
-      btns.forEach((x) => x.classList.toggle('on', x === b));
-      loadPapers(listBox, subj, stage, curTerm);
-    });
-    btns.push(b);
-    row.appendChild(b);
-  });
-  box.appendChild(row);
-
-  box.appendChild(listBox);
-  loadPapers(listBox, subj, stage, '');
+  const picker = el('section', 'paper-picker');
+  picker.setAttribute('aria-label', 'Chọn đề');
+  box.appendChild(picker);
+  loadPapers(picker, subj, stage, TRACKS[Nav.track]?.term || '');
 }
 
 async function loadPapers(box, subj, stage, term) {
-  box.innerHTML = '<div class="skel" style="height:120px"></div>';
-  let papers;
-  try {
-    papers = await Data.loadPapers(subj);
-  } catch (e) {
-    box.innerHTML = `<div class="empty"><h3>Không tải được đề</h3><p>${esc(e.message)}</p></div>`;
-    return;
-  }
-
-  let rows = papers.filter((p) => p.tier === stage);
-  if (term) rows = rows.filter((p) => p.term === term);
-
   const st = Progress.state(subj);
   if (stage === 'advanced' && !st.advancedOpen) {
-    box.innerHTML = `<div class="empty">
-      <h3>Chưa mở đề nâng cao</h3>
-      <p>Đạt 8,5/10 ở một đề cơ bản môn ${esc(sname(subj))} để mở.
-        Hiện tại ${st.best.toFixed(2)}/10, còn thiếu ${st.need.toFixed(2)}.</p></div>`;
+    box.innerHTML = `<div class="empty"><h3>Chưa mở đề nâng cao</h3>
+      <p>Đạt 8,5/10 ở một đề cơ bản môn ${esc(sname(subj))} để mở. Hiện còn thiếu ${st.need.toFixed(2)} điểm.</p></div>`;
     return;
   }
-
-  box.innerHTML = '';
-  if (!rows.length) {
-    box.appendChild(el('div', 'empty',
-      `<h3>Không có ${stage === 'advanced' ? 'đề nâng cao' : 'đề cơ bản'} phù hợp</h3>
-       <p>Thử bỏ bộ lọc học kỳ, hoặc chuyển sang phần Đề tốt nghiệp để tạo đề ngẫu nhiên.</p>`));
-    return;
+  const request = box.paperRequest = Symbol();
+  const matches = (p) => p.subject === subj && p.tier === stage;
+  // Dùng mục lục có sẵn, chỉ tải tệp đề đầy đủ sau khi chọn. Nguồn không có mục lục vẫn mở được.
+  let rows = Data.index().filter(matches);
+  if (!rows.length || rows.some((p) => !p.count)) {
+    box.innerHTML = '<p role="status" class="tiny">Đang tải danh sách đề…</p>';
+    try {
+      rows = (await Data.loadPapers(subj)).filter(matches);
+    } catch (e) {
+      if (box.paperRequest !== request) return;
+      box.innerHTML = `<div class="empty"><h3>Không tải được đề</h3><p>${esc(e.message)}</p></div>`;
+      const retry = el('button', 'btn', 'Tải lại đề');
+      retry.addEventListener('click', () => loadPapers(box, subj, stage, term));
+      box.appendChild(retry);
+      return;
+    }
   }
-
-  box.appendChild(el('p', 'tiny', rows.length + ' đề'));
-  const grid = el('div', 'paper-grid');
-  rows.slice(0, 60).forEach((p) => {
-    const done = Progress.load().papers[p.id];
-    const c = el('button', 'paper');
-    c.innerHTML = `
-      <div class="paper-top">
-        <span class="subj-dot sm" style="background:${shue(p.subject)}22;color:${shue(p.subject)}">
-          ${esc(sname(p.subject)[0])}</span>
-        <span class="badge">${esc(TERM[p.term] || p.term)}</span>
-        <span class="badge ${p.tier === 'advanced' ? 'acc' : ''}">
-          ${p.tier === 'advanced' ? 'Nâng cao' : 'Cơ bản'}</span>
-      </div>
-      <h4>${esc(p.title)}</h4>
-      <p class="tiny">${esc(p.author || p.topic || '')}</p>
-      <div class="paper-foot">
-        <span>${p.questions.length} câu</span>
-        <span>${done ? 'đã làm · ' + done.score.toFixed(2) + '/10' : 'chưa làm'}</span>
-      </div>`;
-    c.addEventListener('click', () => startExam(p));
-    grid.appendChild(c);
-  });
-  box.appendChild(grid);
+  if (box.paperRequest === request) PaperPicker.render(box, rows, subj, stage, term);
 }
-
-/* ── tạo đề ngẫu nhiên cho phần Đề tốt nghiệp ────────────────── */
 
 function renderExamGenerator(box, subj, stage) {
   const st = Progress.state(subj);
-
   if (stage === 'advanced' && !st.advancedOpen) {
     box.appendChild(el('div', 'empty',
-      `<h3>Chưa mở đề nâng cao</h3>
-       <p>Đạt 8,5/10 ở một đề cơ bản môn ${esc(sname(subj))} để mở.
+      `<h3>Chưa mở đề nâng cao</h3><p>Đạt 8,5/10 ở một đề cơ bản môn ${esc(sname(subj))} để mở.
          Hiện tại ${st.best.toFixed(2)}/10, còn thiếu ${st.need.toFixed(2)}.</p>`));
     return;
   }
-
-  const bar = el('div', 'gen-bar');
-  bar.innerHTML = `
-    <span class="tiny" style="flex:1 1 100%">
-      Đề sinh tự động: lấy câu từ ngân hàng, đảo vị trí đáp án mỗi lần tạo, nên hai lần
-      làm cùng một đề sẽ khác thứ tự lựa chọn.
-    </span>`;
-
-  /* Số câu và đảo đáp án bằng nút — đồng bộ với ba tab còn lại. */
-  const cRow = el('div', 'pick-row');
-  cRow.style.margin = '10px 0 0';
-  [10, 20, 30, 40].forEach((n) => {
-    const b = el('button', 'pick pick-sm' + (State.genCount === n ? ' on' : ''), `${n} câu`);
-    b.addEventListener('click', () => {
-      State.genCount = n;
-      $$('.pick', cRow).forEach((x) => x.classList.remove('on'));
-      b.classList.add('on');
-    });
-    cRow.appendChild(b);
-  });
-  bar.appendChild(cRow);
-
-  const sRow = el('div', 'pick-row');
-  sRow.style.margin = '8px 0 0';
-  const shOn = State.genShuffle !== false;
-  [['1', 'Đảo đáp án', shOn], ['0', 'Giữ nguyên', !shOn]].forEach(([v, label, on]) => {
-    const b = el('button', 'pick pick-sm' + (on ? ' on' : ''), label);
-    b.addEventListener('click', () => {
-      State.genShuffle = v === '1';
-      $$('.pick', sRow).forEach((x) => x.classList.remove('on'));
-      b.classList.add('on');
-    });
-    sRow.appendChild(b);
-  });
-  bar.appendChild(sRow);
-
+  const pool = examPool(subj);
+  const bar = el('section', 'gen-bar practice-generator');
+  bar.innerHTML = `<div class="gen-intro"><h3>Tạo đề ngẫu nhiên</h3>
+    <p>${pool.length} câu môn ${esc(sname(subj))} có thể dùng để tạo đề.
+    ${stage === 'advanced' ? 'Ưu tiên câu đúng/sai và trả lời ngắn.' : 'Mỗi câu chỉ xuất hiện một lần.'}</p></div>`;
+  const lengths = [10, 20, 30, 40];
+  if (State.genCount > pool.length) State.genCount = lengths.filter((n) => n <= pool.length).pop() || 10;
+  const group = (name, cls, options, key) => {
+    const row = el('div', 'pick-row ' + cls);
+    row.setAttribute('role', 'group');
+    row.setAttribute('aria-label', name);
+    const buttons = [];
+    const update = () => {
+      for (const [b, value] of buttons) {
+        b.classList.toggle('on', State[key] === value);
+        b.setAttribute('aria-pressed', String(State[key] === value));
+      }
+    };
+    for (const [value, text, disabled] of options) {
+      const b = el('button', 'pick pick-sm', text);
+      b.disabled = !!disabled;
+      b.addEventListener('click', () => { State[key] = value; update(); });
+      row.appendChild(b);
+      buttons.push([b, value]);
+    }
+    update();
+    bar.appendChild(row);
+  };
+  group('Số câu', 'size-row', lengths.map((n) => [n, `${n} câu`, n > pool.length]), 'genCount');
+  group('Thứ tự lựa chọn', 'shuffle-row', [[true, 'Đảo đáp án'], [false, 'Giữ nguyên']], 'genShuffle');
   const goBtn = el('button', 'btn primary', 'Tạo đề');
-  goBtn.style.marginTop = '10px';
+  goBtn.disabled = pool.length < State.genCount;
   goBtn.addEventListener('click', () => generateExam(subj, stage));
   bar.appendChild(goBtn);
   box.appendChild(bar);
+  const alt = el('div', 'practice-alt');
+  const available = Data.index().filter((p) => p.subject === subj && p.tier === stage).length;
+  if (available) {
+    alt.appendChild(el('p', 'tiny', `${available} đề ${stage === 'advanced' ? 'nâng cao' : 'cơ bản'} trong mục Tổng hợp.`));
+    const btn = el('button', 'btn ghost', 'Xem đề có sẵn');
+    btn.addEventListener('click', () => go('tonghop', subj, stage));
+    alt.appendChild(btn);
+    box.appendChild(alt);
+  }
+}
 
-  const info = el('section', 'card');
-  const pool = Data.bank().filter((q) => q.subject === subj);
-  info.innerHTML = `<div class="card-h"><h3>Sẵn có</h3></div>
-    <p class="tiny">${pool.length} câu môn ${esc(sname(subj))} trong ngân hàng.
-      ${stage === 'advanced' ? 'Đề nâng cao ưu tiên câu đúng/sai và trả lời ngắn.'
-        : 'Đề tổng hợp lấy đều các dạng.'}</p>`;
-  box.appendChild(info);
-
-  /* đề có sẵn cùng môn, để người học chuyển sang khi cần */
-  const alt = el('section', 'card');
-  alt.style.marginTop = '12px';
-  alt.innerHTML = `<div class="card-h"><h3>Hoặc dùng đề có sẵn</h3></div>
-    <p class="tiny">${esc(sname(subj))} có đề thật đã phân loại trong mục Ôn tập HK2 và Tổng hợp.</p>`;
-  const btn = el('button', 'btn', 'Xem đề có sẵn');
-  btn.addEventListener('click', () => go(Nav.track === 'hk2' ? 'hk2' : 'tonghop', subj, 'basic'));
-  alt.appendChild(btn);
-  box.appendChild(alt);
+// Chỉ bốc câu có đủ hình. Câu thiếu hình vẫn nằm trong bài/chương để đối chiếu.
+function examPool(subject, sprint = false) {
+  return Data.questionsFor(subject).filter((q) => (!sprint || q.type !== 'true_false')
+    && (!q.needsFigure || figureIsMarkup(q.figure) || window.TABLE_FIX?.[q.id]));
 }
 
 /**
@@ -966,14 +843,14 @@ function renderExamGenerator(box, subj, stage) {
  *   2. không lặp câu trong cùng một đề — một đề có hai câu giống nhau là lỗi rõ ràng
  */
 function generateExam(subj, tier) {
-  let pool = Data.bank().filter((q) => q.subject === subj);
+  let pool = examPool(subj);
 
   if (tier === 'advanced') {
     /* đề nâng cao: ưu tiên dạng khó, nhưng vẫn cần đủ mcq để không vỡ bố cục */
     const hard = pool.filter((q) => q.type !== 'mcq');
     const easy = pool.filter((q) => q.type === 'mcq');
     const want = State.genCount;
-    const nHard = Math.min(hard.length, Math.round(want * 0.5));
+    const nHard = Math.min(hard.length, Math.max(Math.round(want * 0.5), want - easy.length));
     pool = pick(hard, nHard).concat(pick(easy, want - nHard));
   }
 
@@ -1013,43 +890,211 @@ function pick(arr, n) {
  * Với trắc nghiệm: đảo thứ tự các lựa chọn và cập nhật đáp án theo vị trí mới. Đây là chỗ
  * dễ sai nhất — nếu chỉ đổi thứ tự mà không đổi `answer` thì đề chấm sai toàn bộ.
  */
-function prepareForExam(q, shuffle) {
+function prepareForExam(q, shuffle, savedOrder) {
   const copy = JSON.parse(JSON.stringify(q));
-
-  if (copy.type === 'mcq' && shuffle && copy.options) {
-    const keys = Object.keys(copy.options).sort();
-    const vals = keys.map((k) => copy.options[k]);
-    const oldAnswerText = copy.options[copy.answer];
-
-    /* Fisher-Yates trên mảng giá trị */
-    for (let i = vals.length - 1; i > 0; i -= 1) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [vals[i], vals[j]] = [vals[j], vals[i]];
-    }
-
-    const options = {};
-    keys.forEach((k, i) => { options[k] = vals[i]; });
-    copy.options = options;
-
-    /* đáp án mới là khoá có giá trị trùng với đáp án cũ */
-    const newKey = keys.find((k) => options[k] === oldAnswerText);
-    if (newKey) copy.answer = newKey;
+  if (q.type !== 'mcq' || !q.options) return copy;
+  const keys = Object.keys(q.options).sort();
+  // Đảo khoá gốc, không tìm theo nội dung: hai lựa chọn có thể có cùng chuỗi.
+  const order = savedOrder !== undefined ? [...savedOrder] : shuffle ? pick(keys, keys.length) : keys;
+  const correct = keys.includes(q.answer) ? q.answer : Grade.letter(q.answer);
+  if (order.length !== keys.length || order.slice().sort().join('') !== keys.join('') || !keys.includes(correct)) {
+    throw new Error('Các lựa chọn của câu hỏi đã thay đổi.');
   }
-
+  copy.options = Object.fromEntries(keys.map((key, i) => [key, q.options[order[i]]]));
+  copy.answer = keys[order.indexOf(correct)];
+  copy.optionOrder = order.join('');
   return copy;
 }
 
 /* ── làm bài ─────────────────────────────────────────────────── */
 
-function startExam(paper) {
-  State.exam = { paper, answers: {}, started: Date.now() };
-  Proctor.reset();
-  paint(false);
+function renderExamDraft(root) {
+  const d = ExamDraft.read();
+  if (!d || (Nav.subject && Nav.subject !== d.subject)) return;
+  const card = el('section', 'card exam-draft');
+  card.innerHTML = `<h3>${esc(d.title)}</h3>
+    <p class="tiny">Đã trả lời ${d.answered}/${d.total} câu · Lưu trên máy này lúc ${esc(new Date(d.updated).toLocaleString('vi-VN'))}</p>`;
+  const actions = el('div', 'q-actions');
+  const resume = el('button', 'btn primary', 'Tiếp tục làm bài');
+  resume.addEventListener('click', async () => {
+    resume.disabled = true;
+    resume.textContent = 'Đang mở đề…';
+    try { await resumeExamDraft(); }
+    finally { resume.disabled = false; resume.textContent = 'Tiếp tục làm bài'; }
+  });
+  const discard = el('button', 'btn ghost', 'Bỏ bản nháp');
+  discard.addEventListener('click', () => {
+    if (!confirm('Bỏ bài đang làm? Các câu đã trả lời trong bản nháp sẽ bị xoá.')) return;
+    if (ExamDraft.clear(d)) card.remove();
+    else toast('Bản nháp đã thay đổi hoặc không thể xoá. Hãy tải lại trang.', 'bad');
+  });
+  actions.append(resume, discard);
+  card.appendChild(actions);
+  root.appendChild(card);
 }
 
-function renderExamPaper(box, subj) {
-  const { paper } = State.exam;
-  const qs = paper.questions || [];
+async function restorePaper(d) {
+  if (d.track === 'library') return Revision.restore(d);
+  if (!TRACKS[d.track]?.subjects.includes(d.subject) || !!d.generated !== (d.track === 'tn')) return null;
+  if (d.stage === 'advanced' && !Progress.state(d.subject).advancedOpen) return null;
+  if (!d.generated) {
+    const papers = await Data.loadPapers(d.subject);
+    const paper = papers.find((p) => p.id === d.id && p.subject === d.subject && p.tier === d.stage);
+    return paper && paper.questions.length === d.total && paper.questions.every((q, i) => q.id === d.ids[i]) ? paper : null;
+  }
+  if (!d.id.startsWith('gen-' + d.subject + '-') || ![10, 20, 30, 40].includes(d.total)) return null;
+  const bank = new Map(Data.questionsFor(d.subject).map((q) => [q.id, q]));
+  if (!d.ids.every((id) => bank.has(id))) return null;
+  const questions = d.ids.map((id, i) => prepareForExam(bank.get(id), false, d.orders[i]));
+  return { id: d.id, title: d.title, subject: d.subject, term: 'tn', tier: d.stage,
+    author: 'Tạo tự động', questions, generated: true };
+}
+
+async function resumeExamDraft() {
+  const draft = ExamDraft.read();
+  if (!draft) { toast('Không tìm thấy bản nháp trên máy này.', 'bad'); return; }
+  const owner = Progress.storageKey();
+  const route = hashOf();
+  try {
+    const paper = await restorePaper(draft);
+    if (owner !== Progress.storageKey() || route !== hashOf() || State.exam) return;
+    const latest = ExamDraft.read();
+    if (!latest || latest.id !== draft.id || latest.started !== draft.started) return;
+    if (!paper) { toast('Bộ đề đã thay đổi. Hãy chọn đề khác.', 'bad'); return; }
+    if (paper.revision) {
+      Revision.route(paper.period, paper.subject);
+      Object.assign(Nav, { tab:'library', track:'', subject:'', stage:'' });
+    } else Object.assign(Nav, { tab: 'home', track: draft.track, subject: draft.subject, stage: draft.stage });
+    startExam(paper, latest);
+  } catch (e) { toast(e.message || 'Không mở được đề. Hãy thử lại.', 'bad'); }
+}
+
+function saveExamDraft(replace = false) {
+  const exam = State.exam;
+  if (!exam) return;
+  const ok = ExamDraft.save(exam, replace);
+  if (!ok && !exam.warned) {
+    exam.warned = true;
+    toast('Không lưu được bản nháp. Đừng đóng trang trước khi nộp.', 'bad');
+  }
+  return ok;
+}
+
+window.addEventListener('pagehide', () => saveExamDraft());
+window.addEventListener('visibilitychange', () => { if (document.hidden) saveExamDraft(); });
+
+function startExam(paper, draft = null) {
+  if (!paper?.questions?.length) { toast('Đề này chưa có câu hỏi.', 'bad'); return; }
+  if (paper.tier === 'advanced' && !Progress.state(paper.subject).advancedOpen) {
+    toast('Đạt 8,5/10 ở đề cơ bản để mở đề nâng cao.', 'bad');
+    return;
+  }
+  const old = ExamDraft.read();
+  if (!draft && old && Object.values(old.answers).some(Boolean)
+      && !confirm(`Bắt đầu đề mới sẽ thay bản nháp “${old.title}”. Tiếp tục?`)) return;
+  const answers = {};
+  Proctor.reset();
+  if (draft) {
+    for (const q of paper.questions) {
+      const value = draft.answers[q.id];
+      if (typeof value !== 'string') continue;
+      if (q.type === 'mcq' && !Object.hasOwn(q.options, value)) continue;
+      if (q.type === 'true_false' && !/^[ĐS?]{4}$/.test(value)) continue;
+      answers[q.id] = value;
+    }
+    for (const key of ['hidden', 'copy', 'paste']) {
+      const n = draft.signals?.[key];
+      if (Number.isSafeInteger(n) && n > 0) Proctor.signals[key] = n;
+    }
+    Proctor.signals.automation ||= !!draft.signals?.automation;
+  }
+  State.exam = { paper, answers, started: draft?.started || Date.now(), track: paper.revision ? 'library' : Nav.track,
+    owner: Progress.storageKey(), saved: !!draft };
+  saveExamDraft(!draft);
+  paint();
+  if (draft) goToQuestion(Math.max(0, paper.questions.findIndex((q) => !Grade.answered(q, answers[q.id]))));
+}
+
+function goToQuestion(index) {
+  const item = document.getElementById('exam-q-' + index);
+  if (!item) return;
+  item.focus({ preventScroll: true });
+  item.scrollIntoView({ block: 'start', behavior: 'auto' });
+}
+
+// Chung một bộ điều khiển cho đề, đề khôi phục và đấu trường.
+function renderPaperQuestion(q, i, value, record) {
+  const item = el('section', 'card pq');
+  item.id = 'exam-q-' + i;
+  item.tabIndex = -1;
+  item.setAttribute('aria-label', `Câu ${i + 1}`);
+  const label = { mcq: 'Trắc nghiệm', true_false: 'Đúng/Sai', short_answer: 'Ngắn' }[q.type];
+  item.innerHTML = `<div class="pq-top"><span class="badge">Câu ${i + 1}</span>
+    <span class="badge">${esc(label || q.type)}</span></div>`;
+  const stem = el('div', 'stem');
+  stem.textContent = q.stem;
+  item.appendChild(stem);
+  mountFigure(item, q);
+
+  function choices(host, options, selected, change, statement) {
+    const buttons = [];
+    function select(key) {
+      for (const [value, b] of buttons) {
+        b.classList.toggle(statement ? 'on' : 'picked', value === key);
+        b.setAttribute('aria-pressed', String(value === key));
+      }
+    }
+    for (const [key, text] of Object.entries(options)) {
+      const b = el('button', statement ? 'tf-b' : 'opt');
+      if (statement) {
+        b.textContent = text;
+        b.setAttribute('aria-label', `Câu ${i + 1}, ý ${statement}: ${text}`);
+      } else {
+        b.innerHTML = `<span class="opt-key">${esc(key)}</span><span class="opt-txt">${esc(text)}</span>`;
+      }
+      b.addEventListener('click', () => { select(key); change(key); });
+      buttons.push([key, b]);
+      host.appendChild(b);
+    }
+    select(selected);
+  }
+
+  if (q.type === 'mcq') {
+    const opts = el('div', 'opts');
+    choices(opts, q.options || {}, value, record);
+    item.appendChild(opts);
+  } else if (q.type === 'true_false') {
+    const list = el('div', 'tf-list');
+    const marks = q.statements.map((_, j) => value?.[j] || '?');
+    q.statements.forEach((s, j) => {
+      const row = el('div', 'tf-row');
+      row.appendChild(el('span', 'itxt', `<b>${esc(s.key)})</b> ${esc(s.text)}`));
+      const toggle = el('div', 'tf-toggle');
+      choices(toggle, { Đ: 'Đúng', S: 'Sai' }, marks[j], (mark) => {
+        marks[j] = mark;
+        record(marks.join(''));
+      }, s.key);
+      row.appendChild(toggle);
+      list.appendChild(row);
+    });
+    item.appendChild(list);
+  } else {
+    const inp = el('input', 'short-in');
+    inp.placeholder = 'Nhập đáp án…';
+    inp.type = 'text';
+    inp.setAttribute('aria-label', `Đáp án câu ${i + 1}`);
+    inp.value = value || '';
+    inp.addEventListener('input', () => record(inp.value.trim()));
+    item.appendChild(inp);
+  }
+  typeset(item);
+  return item;
+}
+
+function renderExamPaper(box) {
+  const exam = State.exam;
+  const { paper, answers } = exam;
+  const qs = paper.questions;
 
   const head = el('section', 'card paper-head');
   head.innerHTML = `
@@ -1079,477 +1124,170 @@ function renderExamPaper(box, subj) {
         subject: sname(paper.subject),
         title: paper.title,
       });
+      $$('.a4-q-stem', area).forEach((stem, i) => mountFigure(stem, paper.questions[i]));
+      typeset(area);
       PaperA4.print();
       toast('Đang mở hộp thoại in — chọn "Lưu thành PDF" nếu muốn giữ', 'ok');
     });
   }
 
+  const nav = el('details', 'exam-nav');
+  const summary = el('summary');
+  const numbers = el('div', 'pick-row');
+  nav.append(summary, numbers);
+  box.appendChild(nav);
+  const count = el('button', 'submit-count');
+  count.id = 'live-count';
+  const done = qs.map((q) => Grade.answered(q, answers[q.id]));
+  const buttons = [];
+  function updateCount() {
+    const n = done.filter(Boolean).length;
+    count.textContent = `${n}/${qs.length} câu`;
+    const action = n === qs.length ? 'Về câu đầu' : 'Đến câu chưa trả lời';
+    count.title = action;
+    count.setAttribute('aria-label', `Đã trả lời ${n}/${qs.length} câu. ${action}`);
+    summary.textContent = `Danh sách câu · ${n === qs.length ? 'Đã làm đủ' : 'Còn ' + (qs.length - n) + ' câu'}`;
+  }
+  function mark(i) {
+    buttons[i].classList.toggle('on', done[i]);
+    buttons[i].setAttribute('aria-label', `Câu ${i + 1}, ${done[i] ? 'đã trả lời' : 'chưa trả lời'}`);
+  }
+  count.addEventListener('click', () => goToQuestion(Math.max(0, done.indexOf(false))));
   const body = el('div', 'paper-body');
   qs.forEach((q, i) => {
-    const item = el('section', 'card pq');
-    item.innerHTML = `<div class="pq-top"><span class="badge">Câu ${i + 1}</span>
-      <span class="badge">${{ mcq: 'Trắc nghiệm', true_false: 'Đúng/Sai', short_answer: 'Ngắn' }[q.type] || q.type}</span></div>`;
-    const stem = el('div', 'stem');
-    stem.textContent = q.stem;
-    item.appendChild(stem);
-
-    /*
-     * Hình của câu hỏi — Đấu trường cũng phải vẽ.
-     *
-     * Bản trước bỏ qua `q.figure` ở đây, nên một câu Toán có đồ thị hiện ra chỉ có đề bài:
-     * "Cho hàm số có bảng xét dấu đạo hàm như hình bên" mà không có hình. Học sinh không
-     * làm được, và tệ hơn là không biết mình đang thiếu gì.
-     *
-     * Dùng đúng cùng một khối `q-figure` như `renderQuestion` — một chỗ định nghĩa cách vẽ
-     * hình, không có hai đường xử lý khác nhau cho cùng một việc.
-     */
-    mountFigure(item, q);
-
-    if (q.type === 'mcq') {
-      const opts = el('div', 'opts');
-      Object.keys(q.options || {}).sort().forEach((k) => {
-        const b = el('button', 'opt');
-        b.innerHTML = `<span class="opt-key">${esc(k)}</span>`;
-        const t = el('span', 'opt-txt');
-        t.textContent = q.options[k];
-        b.appendChild(t);
-        b.addEventListener('click', () => {
-          State.exam.answers[q.id] = k;
-          $$('.opt', opts).forEach((n) => n.classList.remove('picked'));
-          b.classList.add('picked');
-        });
-        opts.appendChild(b);
-      });
-      item.appendChild(opts);
-    } else if (q.type === 'true_false') {
-      const tl = el('div', 'tf-list');
-      const marks = {};
-      (q.statements || []).forEach((s) => {
-        const row = el('div', 'tf-row');
-        const t = el('span', 'itxt');
-        t.innerHTML = `<b>${esc(s.key)})</b> `;
-        const body2 = document.createElement('span');
-        body2.textContent = s.text;
-        t.appendChild(body2);
-        row.appendChild(t);
-        const tg = el('div', 'tf-toggle');
-        ['D', 'S'].forEach((v) => {
-          const b = el('button', 'tf-b');
-          b.textContent = v === 'D' ? 'Đúng' : 'Sai';
-          b.addEventListener('click', () => {
-            marks[s.key] = v === 'D' ? 'Đ' : 'S';
-            $$('.tf-b', tg).forEach((n) => n.classList.remove('on'));
-            b.classList.add('on');
-            State.exam.answers[q.id] = (q.statements || [])
-              .map((x) => marks[x.key] || '?').join('');
-          });
-          tg.appendChild(b);
-        });
-        row.appendChild(tg);
-        tl.appendChild(row);
-      });
-      item.appendChild(tl);
-    } else {
-      const inp = el('input', 'short-in');
-      inp.placeholder = 'Nhập đáp án…';
-      inp.type = 'text';
-      inp.addEventListener('input', () => { State.exam.answers[q.id] = inp.value.trim(); });
-      item.appendChild(inp);
-    }
-    body.appendChild(item);
-    typeset(item);
+    const number = el('button', 'pick pick-sm', String(i + 1));
+    number.addEventListener('click', () => { nav.open = false; goToQuestion(i); });
+    numbers.appendChild(number);
+    buttons.push(number);
+    mark(i);
+    body.appendChild(renderPaperQuestion(q, i, answers[q.id], (value) => {
+      if (State.exam !== exam) return;
+      answers[q.id] = value;
+      const complete = Grade.answered(q, value);
+      if (done[i] !== complete) { done[i] = complete; mark(i); updateCount(); }
+      saveExamDraft();
+    }));
   });
+  updateCount();
   box.appendChild(body);
 
   const foot = el('div', 'paper-submit');
-  foot.innerHTML = '<span class="tiny">Nộp xong mới biết điểm. Điểm lưu trên máy này.</span>';
-  /* Số câu đã trả lời, cạnh nút Nộp. Trước đây con số này chỉ hiện SAU khi nộp, nên
-     trong lúc làm bài không biết mình đi được bao nhiêu câu. Đồng hồ 1 giây bên dưới
-     cập nhật lại, không phải vẽ lại cả đề mỗi lần bấm đáp án. */
-  foot.appendChild(el('span', 'submit-count', '0/' + qs.length + ' câu')).id = 'live-count';
+  foot.appendChild(el('span', 'tiny', 'Bấm bộ đếm để đến câu chưa trả lời.'));
+  foot.appendChild(count);
   const back = el('button', 'btn ghost', 'Quay lại');
-  back.addEventListener('click', () => { State.exam = null; paint(false); });
+  back.addEventListener('click', () => {
+    if (!saveExamDraft() && !confirm('Không lưu được bản nháp. Vẫn rời bài?')) return;
+    clearInterval(window.__et);
+    State.exam = null;
+    paint(false);
+  });
   const goBtn = el('button', 'btn primary', 'Nộp bài');
   goBtn.addEventListener('click', () => submitExam(goBtn));
-  foot.appendChild(back);
-  foot.appendChild(goBtn);
+  foot.append(back, goBtn);
   box.appendChild(foot);
 
-  clearInterval(window.__et);
-  window.__et = setInterval(() => {
-    const t = $('#exam-timer');
-    if (!t) { clearInterval(window.__et); return; }
-    t.textContent = fmtTime(Math.round((Date.now() - State.exam.started) / 1000));
-    const lc = document.getElementById('live-count');
-    if (lc && State.exam) {
-      const ans = State.exam.answers || {};
-      const done = qs.filter((q) => ans[q.id] && !String(ans[q.id]).includes('?')).length;
-      lc.textContent = done + '/' + qs.length + ' câu';
-    }
-    /* Gia hạn phiên khi đang làm đề. Người học có thể ngồi nghĩ 10 phút một câu mà không
-       bấm gì — đá ra giữa bài là mất cả lượt làm. Đồng hồ đã chạy mỗi giây nên không tốn
-       thêm gì để gọi ở đây. */
+  const timer = head.querySelector('#exam-timer');
+  function tick() {
+    if (State.exam !== exam || !timer.isConnected) { clearInterval(window.__et); return; }
+    timer.textContent = fmtTime(Math.max(0, Math.floor((Date.now() - exam.started) / 1000)));
     if (typeof Accounts !== 'undefined' && Accounts.touch) Accounts.touch();
-  }, 1000);
+  }
+  clearInterval(window.__et);
+  window.__et = setInterval(tick, 1000);
+  tick();
 }
 
 function submitExam(btn) {
-  const { paper, answers } = State.exam;
-  const qs = paper.questions || [];
-
-  const unanswered = qs.filter((q) => !answers[q.id] || String(answers[q.id]).includes('?')).length;
-  if (unanswered > 0 && !confirm(`Còn ${unanswered} câu chưa trả lời. Vẫn nộp?`)) return;
-
+  const exam = State.exam;
+  if (!exam || btn.disabled || exam.owner !== Progress.storageKey()) return;
+  const { paper, answers } = exam;
+  const { raw, correct, answered, detail } = Grade.paper(paper.questions, answers);
+  const unanswered = detail.length - answered;
+  if (unanswered && !confirm(`Còn ${unanswered} câu chưa trả lời đủ. Vẫn nộp?`)) {
+    goToQuestion(detail.findIndex((d) => !d.complete));
+    return;
+  }
   btn.disabled = true;
   clearInterval(window.__et);
-
-  let score = 0, max = 0, correct = 0;
-  const detail = [];
-  for (const q of qs) {
-    const w = q.type === 'true_false' ? 1 : q.type === 'short_answer' ? 0.75 : 0.5;
-    max += w;
-    const given = answers[q.id] || '';
-    const ok = Grade.check(q.type, q.answer, given);
-    if (ok) { score += w; correct += 1; }
-    detail.push({ q, given, ok });
-  }
-
-  const raw = max > 0 ? (score / max) * 10 : 0;
   const ai = Proctor.flagged();
-  const { outOf10, deducted } = Progress.recordPaper(
-    paper.id, paper.subject, paper.tier, raw, ai,
+  const paid = Progress.load().papers[paper.id]?.paid;
+  const { outOf10, deducted } = paper.practiceOnly ? { outOf10:round2(raw), deducted:0 } : Progress.recordPaper(
+    paper.id, paper.subject, paper.tier, raw, ai, paper.title,
   );
-  const pct = Math.round(Math.max(0, Math.min(10, outOf10)) * 10);
-  const got = Progress.finishPaper(paper.id, outOf10);
+  const got = paper.practiceOnly ? 0 : Progress.finishPaper(paper.id, outOf10);
   const st = Progress.state(paper.subject);
-
-  /* điểm vinh danh / mastery: cùng tỉ lệ % của 10đ (vd 6,5/10 → +0,65) */
   if (got > 0) Progress.addBoardPoints(paper.subject, outOf10);
-
-  /* Một đề chỉ được tính một lần lên bảng của máy chủ, dù làm lại bao nhiêu lượt: id gắn
-     với `paper.id`, không với lượt làm. Làm lại để lấy điểm cao hơn là chuyện bình thường;
-     cày điểm bằng cách làm đi làm lại một đề thì không. */
-  if (got > 0) {
-    ServerSync.push({
-      id: 'paper:' + paper.id,
-      kind: 'paper',
-      subject: paper.subject,
-      value: got,
-    }, { best: st.best });
-  } else {
-    /* Vẫn cập nhật mốc điểm cao nhất môn nếu học sinh làm lại để mở đề nâng cao. */
-    ServerSync.push({
-      id: 'paper:' + paper.id,
-      kind: 'paper',
-      subject: paper.subject,
-      value: 0,
-    }, { best: st.best });
-  }
+  if (paper.generated) Progress.reviewAnswers(detail);
+  // Cùng id để làm lại chỉ cải thiện mốc mở đề, không nhận thêm điểm.
+  if (!paper.practiceOnly) ServerSync.push({ id: 'paper:' + paper.id, kind: 'paper', subject: paper.subject, value: got }, { best: st.best });
+  ExamDraft.clear({ id: paper.id, started: exam.started });
+  State.exam = null;
+  document.body.classList.remove('exam-mode');
 
   const root = $('#view');
   root.innerHTML = '';
   root.appendChild(el('div', 'sect-title', '<h2>Kết quả</h2>'));
-
   const head = el('section', 'card result-head');
   head.innerHTML = `
     <div class="result-score">${outOf10.toFixed(2)}<span>/10</span></div>
     <div class="result-meta">
-      <p><b>${correct}/${qs.length}</b> câu đúng (${pct}% của 10đ)</p>
-      ${ai ? `<p class="tiny" style="color:var(--bad)">Trừ 40% do tín hiệu AI:
-        ${esc(Proctor.reason() || 'bị đánh dấu')} · mất ${deducted.toFixed(2)} điểm</p>` : ''}
-      ${got > 0 ? `<p class="tiny" style="color:var(--ok)">+${got.toFixed(2)} điểm mastery (${pct}% của 10đ)</p>`
-        : '<p class="tiny">Đề này đã tính mastery trước đó</p>'}
+      <p><b>${correct}/${detail.length}</b> câu đúng · ${answered - correct} sai · ${unanswered} chưa làm đủ</p>
+      ${ai && !paper.practiceOnly ? `<p class="tiny" style="color:var(--bad)">Trừ 40% do ${esc(Proctor.reason() || 'tín hiệu giám sát')}
+        · mất ${deducted.toFixed(2)} điểm</p>` : ''}
+      ${got > 0 ? `<p class="tiny" style="color:var(--ok)">+${got.toFixed(2)} điểm tích luỹ</p>`
+        : `<p class="tiny">${paper.practiceOnly ? 'Luyện riêng từng phần không tính điểm xếp hạng.' : paid ? 'Đề này đã được tính điểm tích luỹ.' : 'Lượt này không có điểm tích luỹ.'}</p>`}
       <p class="tiny">Cao nhất môn này trên đề cơ bản: ${st.best.toFixed(2)}/10
-        ${st.advancedOpen ? '· đề nâng cao đã mở' : '· còn thiếu ' + st.need.toFixed(2)}</p>
+        ${st.advancedOpen ? '· đã mở đề nâng cao' : '· còn thiếu ' + st.need.toFixed(2)}</p>
     </div>`;
   root.appendChild(head);
-
-  const list = el('div', 'grid');
-  list.style.marginTop = '12px';
-  detail.slice(0, 80).forEach((d, i) => {
-    const row = el('div', 'card res-row ' + (d.ok ? 'ok' : 'bad'));
-    row.innerHTML = `
-      <div class="res-top"><span class="badge">Câu ${i + 1}</span>
-        <span class="badge ${d.ok ? 'ok' : 'bad'}">${d.ok ? 'Đúng' : 'Sai'}</span></div>
-      <p class="tiny">Bạn trả lời: <b>${esc(d.given || '(bỏ trống)')}</b>
-        · Đáp án: <b>${esc(d.q.answer)}</b></p>`;
-    /* Lời giải sau khi nộp. Trước đây màn kết quả chỉ nói đúng/sai và đáp án — học sinh
-       biết mình sai mà không biết vì sao, và đó là lý do rời web sang chỗ có thầy chữa.
-       Mọi câu trong ngân hàng đều có `explain`, nên chỗ này chỉ là chưa hiển thị.
-       Đóng sẵn, bấm mới mở: mở hết 80 câu một lúc thì trang kết quả dài vô tận và
-       đọc lời giải của câu 1 khó hơn. */
-    if (d.q.explain) {
-      const det = el('details', 'res-explain');
-      det.innerHTML = `<summary>Lời giải</summary>`;
-      const body = document.createElement('p');
-      body.textContent = d.q.explain;
-      det.appendChild(body);
-      if (d.q.formula) {
-        const f = el('div', 'formula');
-        f.textContent = d.q.formula;
-        det.appendChild(f);
-      }
-      row.appendChild(det);
-      typeset(det);
-    }
-    list.appendChild(row);
-  });
-  root.appendChild(list);
-
+  renderReview(root, detail);
   const act = el('div', 'paper-submit');
-  /* Số câu đã trả lời, đứng trước nút Nộp. Trên điện thoại thanh này chỉ cao 56px nên
-     chỉ đủ chỗ cho một con số — và đây là con số duy nhất học sinh cần trước khi bấm. */
-  const answered = qs.filter((q) => answers[q.id] && !String(answers[q.id]).includes('?')).length;
-  act.appendChild(el('span', 'submit-count', answered + '/' + qs.length + ' câu'));
   const again = el('button', 'btn primary', 'Đề khác');
-  again.addEventListener('click', () => { State.exam = null; paint(false); });
+  again.addEventListener('click', () => paint(false));
   const board = el('button', 'btn', 'Bảng vinh danh');
-  board.addEventListener('click', () => { State.exam = null; goTab('board'); });
-  act.appendChild(again);
-  act.appendChild(board);
+  board.addEventListener('click', () => goTab('board'));
+  act.append(again, board);
   root.appendChild(act);
-
-  /* `head` là khối vừa hiện điểm — dùng nó làm mốc cho số bay lên, thay vì biến `fb`
-     không tồn tại ở scope này. */
+  window.scrollTo({ top: 0, behavior: 'auto' });
   paintPoints(head);
 }
 
-/* ─────────────────────────────────────────────── bảng vinh danh */
-
-function renderBoard(root) {
-  const me = (typeof Accounts !== 'undefined') ? Accounts.current() : null;
-  const myClass = me ? Accounts.classOf(me) : null;
-
-  root.appendChild(el('div', 'sect-title board-title',
-    '<h2>Bảng vinh danh</h2><span class="sub">xếp theo điểm tích luỹ</span>'));
-
-  /* Offline không có nghĩa là không có gì để xem. Bảng lần đọc được gần nhất vẫn nằm trong
-     localStorage — hiện nó kèm nhãn thời gian, thay vì một khung trống. Người học cần thấy
-     mình đứng đâu, kể cả khi máy chủ đang ngủ. */
-  const offline = typeof Accounts === 'undefined' || Accounts.offline;
-  if (offline) {
-    root.appendChild(el('div', 'board-offline',
-      '<b>Đang dùng bản lưu trên máy</b>' +
-      '<span>Máy chủ chưa trả lời — điểm vẫn được giữ và sẽ gửi lên khi có mạng.</span>'));
-  }
-
-  const tabs = [];
-  if (myClass) tabs.push(['class', 'Lớp ' + myClass.name]);
-  tabs.push(['all', 'Toàn bộ']);
-
-  const seg = el('div', 'seg board-seg');
-  const box = el('div', 'board-wrap');
-  let current = tabs[0][0];
-
-  /* Số chạy lên. Không chạy khi người dùng đã tắt hiệu ứng chuyển động — một con số tự nhảy
-     là thứ khó chịu nhất trong trường hợp đó, còn số đứng yên thì vẫn đọc được. */
-  const countUp = (node, to) => {
-    const reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (reduce || !isFinite(to)) { node.textContent = Number(to || 0).toFixed(2); return; }
-    const t0 = performance.now(), dur = 900;
-    const tick = (t) => {
-      const p = Math.min(1, (t - t0) / dur);
-      const e = 1 - Math.pow(1 - p, 3);
-      node.textContent = (to * e).toFixed(2);
-      if (p < 1) requestAnimationFrame(tick);
-    };
-    requestAnimationFrame(tick);
-  };
-
-  const paintRows = async () => {
-    box.innerHTML = '';
-    box.appendChild(el('div', 'board-loading',
-      '<span class="skel"></span><span class="skel"></span><span class="skel"></span>'));
-
-    const cacheKey = 'hcung.board.' + current;
-    let rows = current === 'class'
-      ? await Accounts.boardOfClass(me ? me.cls : '')
-      : await Accounts.boardAll();
-
-    /* Render ngủ sau 15 phút, và mỗi lần ngủ thì bảng về rỗng — người học mở tab Vinh danh
-     * thấy trống, tưởng không ai có điểm. Đệm bảng lần đọc được gần nhất vào localStorage
-     * và dùng nó khi máy chủ không trả lời; nhãn dưới bảng nói rõ số liệu này cũ từ lúc nào. */
-    let stale = null;
-    if (!rows.length) {
-      try {
-        const raw = JSON.parse(localStorage.getItem(cacheKey) || 'null');
-        if (raw && Array.isArray(raw.rows) && raw.rows.length) {
-          rows = raw.rows;
-          stale = raw.at || '';
-        }
-      } catch { /* bộ nhớ đệm hỏng: coi như chưa từng có */ }
-    } else {
-      try {
-        localStorage.setItem(cacheKey,
-          JSON.stringify({ at: new Date().toISOString(), rows }));
-      } catch { /* trình duyệt chặn ghi: bảng vẫn hiện, chỉ không đệm được */ }
-    }
-
-    box.innerHTML = '';
-
-    if (!rows.length) {
-      /* Không có mạng thì vẫn dựng được bảng: tài khoản lưu trên máy này có `points` và
-       * `best`, và `Progress` có điểm offline. Đây là dữ liệu thật, không phải số bịa —
-       * chỉ là nó chỉ biết những người đã từng đăng nhập trên chính máy này.
-       *
-       * Bục trống là thứ tệ nhất trong ba lựa chọn: người học mở tab Vinh danh và không
-       * thấy gì. Một bảng một người, ghi rõ "chỉ dữ liệu máy này", vẫn nói được điều gì đó.
-       */
-      const localRows = [];
-      try {
-        const db = Accounts.db();
-        Object.entries(db.users || {}).forEach(([u, rec]) => {
-          const disp = rec.display || u;
-          localRows.push({
-            username: u, display: disp, cls: rec.cls || '',
-            points: Number(rec.points) || 0,
-            best: Number(rec.best) || 0,
-            lessons: Number(rec.lessons) || 0,
-            rank: 0,
-          });
-        });
-      } catch { /* không đọc được sổ tài khoản máy: để trống */ }
-
-      /* Điểm offline của chính máy này cũng là điểm thật — cộng vào người đang đăng nhập,
-         nếu có. `Progress` giữ phần chưa gửi lên máy chủ. */
-      const localPts = Progress.state('').points;
-      if (me) {
-        const mine = localRows.find((r) => r.username === me.username);
-        if (mine) mine.points += localPts;
-        else localRows.push({ username: me.username, display: me.display || me.username,
-          cls: me.cls || '', points: localPts, best: 0, lessons: 0, rank: 0 });
-      }
-
-      if (!localRows.length) {
-        box.appendChild(el('div', 'empty',
-          '<h3>Chưa đọc được bảng</h3><p>Máy chủ đang khởi động lại, và máy này chưa có tài khoản nào được lưu. ' +
-          'Điểm của em vẫn được giữ.</p>'));
-        return;
-      }
-
-      localRows.sort((a, b) => b.points - a.points);
-      localRows.forEach((r, i) => { r.rank = i + 1; });
-      rows = localRows;
-      stale = 'local';
-    }
-
-    const bestPts = Math.max(1e-6, ...rows.map((r) => Number(r.points) || 0));
-    const sumPts = rows.reduce((s, r) => s + (Number(r.points) || 0), 0);
-
-    /* dòng số liệu: đếm được, không phải lời khen */
-    const stat = el('div', 'board-stat');
-    stat.innerHTML =
-      `<span><b>${rows.length}</b> người</span>` +
-      `<span><b>${sumPts.toFixed(2)}</b> điểm tổng</span>` +
-      `<span><b>${(Number(rows[0].points) || 0).toFixed(2)}</b> dẫn đầu</span>`;
-    box.appendChild(stat);
-
-    /* ── bục vinh danh: nhất ở giữa, nhì bên trái, ba bên phải ──
-     * Thứ tự DOM là [nhì, nhất, ba] để mắt đọc từ trái sang và dừng lại ở người cao nhất.
-     * Bục có chiều cao khác nhau — đó là thứ duy nhất nói "hạng" mà không cần đọc số.
-     */
-    const top3 = rows.slice(0, 3);
-    const podium = el('div', 'podium');
-    const SLOT = [1, 0, 2];
-    SLOT.forEach((idx, slot) => {
-      const r = top3[idx];
-      const place = idx + 1;
-      if (!r) {
-        const ghost = el('div', 'pod pod-' + place + ' pod-empty');
-        ghost.style.setProperty('--slot', slot);
-        ghost.innerHTML = '<div class="pod-card"><div class="pod-av"><span>?</span></div>' +
-          '<div class="pod-name">chưa có ai</div></div><div class="pod-base"></div>';
-        podium.appendChild(ghost);
-        return;
-      }
-      const mine = me && r.username === me.username;
-      const pod = el('div', 'pod pod-' + place + (mine ? ' me' : ''));
-      pod.style.setProperty('--slot', slot);
-      pod.innerHTML = `
-        ${place === 1 ? '<div class="pod-crown">👑</div>' : ''}
-        <div class="pod-sparks"><i></i><i></i><i></i><i></i><i></i><i></i></div>
-        <div class="pod-card">
-          <div class="pod-av">
-            <span>${esc((r.display || '?').charAt(0).toUpperCase())}</span>
-            <em class="pod-medal">${place}</em>
-          </div>
-          <div class="pod-name">${esc(r.display)}${mine ? '<i class="pod-you">bạn</i>' : ''}</div>
-          <div class="pod-meta">${r.lessons ? r.lessons + ' bài · ' : ''}${((r.best || 0)).toFixed(2)}/10</div>
-          <div class="pod-pts"><b>0.00</b><i>điểm</i></div>
-        </div>
-        <div class="pod-base">
-          <span class="pod-rank">${r.rank || place}</span>
-          <span class="pod-shine"></span>
-        </div>`;
-      podium.appendChild(pod);
-    });
-    box.appendChild(podium);
-
-    /* đếm điểm sau khi đã vào DOM — phần tử phải còn sống thì requestAnimationFrame mới chạy */
-    const ptNodes = $$('.pod-pts b', podium);
-    ptNodes.forEach((b, i) => {
-      const r = top3[SLOT[i]];
-      if (r) countUp(b, Number(r.points) || 0);
-    });
-
-    /* ── từ hạng 4 trở xuống ── */
-    const rest = rows.slice(3);
-    if (rest.length) {
-      const list = el('div', 'board');
-      rest.forEach((r, i) => {
-        const mine = me && r.username === me.username ? ' me' : '';
-        const row = el('div', 'row' + mine);
-        row.style.setProperty('--i', i);
-        /* Thanh tỷ lệ dùng căn bậc hai, không tuyến tính. Dữ liệu thật của lớp lệch rất mạnh:
-           người dẫn đầu 8.50, phần còn lại 0.00-0.36 — tuyến tính thì mọi thanh đều 2% và
-           không phân biệt được ai hơn ai. Căn hai nén khoảng cách lại để thứ tự vẫn đọc được.
-           Con số điểm thật vẫn in nguyên bên cạnh, nên thanh không nói dối về độ lớn. */
-        row.style.setProperty('--p',
-          Math.max(3, Math.sqrt((Number(r.points) || 0) / bestPts) * 100).toFixed(1) + '%');
-        row.innerHTML = `
-          <span class="row-rank">${r.rank || i + 4}</span>
-          <span class="row-av">${esc((r.display || '?').charAt(0).toUpperCase())}</span>
-          <span class="row-name">${esc(r.display)}${mine ? '<i class="row-you">bạn</i>' : ''}</span>
-          <span class="row-meta">${r.lessons ? r.lessons + ' bài · ' : ''}${((r.best || 0)).toFixed(2)}/10</span>
-          <span class="row-pts">${(Number(r.points) || 0).toFixed(2)}</span>
-          <span class="row-bar"></span>`;
-        list.appendChild(row);
-      });
-      box.appendChild(list);
-    }
-
-    if (!me) {
-      box.appendChild(el('p', 'tiny',
-        'Chưa đăng nhập. Đăng nhập để thấy thứ hạng của em và để lượt làm bài được tính.'));
-    }
-    if (stale) {
-      const local = stale === 'local';
-      const when = local ? null : new Date(stale);
-      const label = (when && !isNaN(when))
-        ? when.toLocaleString('vi-VN', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
-        : '';
-      box.appendChild(el('p', 'tiny board-stale',
-        local
-          ? 'Bảng dựng từ tài khoản lưu trên máy này — máy chủ chưa trả lời nên chưa gộp được cả lớp.'
-          : `Bảng đang hiện bản lưu lúc ${label} — máy chủ chưa trả lời.`));
-    }
-  };
-
-  tabs.forEach(([id, label]) => {
-    const b = el('button', 'seg-b' + (id === current ? ' active' : ''), label);
-    b.addEventListener('click', () => {
-      current = id;
-      $$('.seg-b', seg).forEach((x) => x.classList.toggle('active', x === b));
-      paintRows();
-    });
-    seg.appendChild(b);
+// Xem lại nguyên văn câu và lựa chọn đã đảo, kể cả khi nguồn đề không có lời giải.
+function renderReview(root, detail) {
+  const filters = el('div', 'pick-row');
+  const list = el('div', 'grid practice-review');
+  const buttons = [];
+  const rows = detail.map(({ q, given, ok, complete }, i) => {
+    const row = el('div', 'card res-row ' + (ok ? 'ok' : 'bad'));
+    const label = ok ? 'Đúng' : complete ? 'Sai' : given ? 'Chưa đủ' : 'Bỏ trống';
+    row.innerHTML = `<div class="res-top"><b>Câu ${i + 1}</b>
+      <span class="badge ${ok ? 'ok' : 'bad'}">${label}</span></div>`;
+    Practice.renderAnswer(row, q, given, { review: true });
+    return row;
   });
-  if (tabs.length > 1) root.appendChild(seg);
-  root.appendChild(box);
-  paintRows();
+  const groups = [
+    ['Tất cả', () => true], ['Sai', (d) => d.complete && !d.ok], ['Chưa làm đủ', (d) => !d.complete],
+  ];
+  for (const [name, matches] of groups) {
+    const subset = rows.filter((_, i) => matches(detail[i]));
+    if (!subset.length) continue;
+    const btn = el('button', 'pick pick-sm', `${name} (${subset.length})`);
+    btn.addEventListener('click', () => {
+      for (const b of buttons) {
+        b.classList.toggle('on', b === btn);
+        b.setAttribute('aria-pressed', String(b === btn));
+      }
+      list.replaceChildren(...subset);
+    });
+    filters.appendChild(btn);
+    buttons.push(btn);
+  }
+  if (buttons.length > 1) root.appendChild(filters);
+  root.appendChild(list);
+  buttons[0]?.click();
 }
 
-/* ─────────────────────────────────────────────── đấu trường */
+/* ─────────────────────────────────────────────── bảng vinh danh */
 
 function renderArena(root) {
   if (State.sprint) return renderSprint(root);
@@ -1566,7 +1304,7 @@ function renderArena(root) {
   const btns = [];
   subs.forEach((s) => {
     const b = el('button', 'pick' + (cur === s ? ' on' : ''));
-    b.innerHTML = `<b>${esc(sname(s))}</b><span>${Data.bank().filter((q) => q.subject === s).length} câu</span>`;
+    b.innerHTML = `<b>${esc(sname(s))}</b><span>${examPool(s, true).length} câu</span>`;
     b.addEventListener('click', () => {
       cur = s;
       State.arenaSubject = s;
@@ -1603,10 +1341,10 @@ function renderArena(root) {
 }
 
 function startSprint(subject) {
-  const pool = Data.bank().filter((q) => q.subject === subject && q.type !== 'true_false');
+  const pool = examPool(subject, true);
   if (pool.length < 10) { toast('Môn này chưa đủ câu', 'bad'); return; }
 
-  State.sprint = { subject, questions: pick(pool, 10).map((q) => prepareForExam(q, true)), seconds: 250 };
+  State.sprint = { subject, owner: Progress.storageKey(), questions: pick(pool, 10).map((q) => prepareForExam(q, true)), seconds: 240 };
   State.sprintAnswers = {};
   State.sprintStarted = Date.now();
   Proctor.reset();
@@ -1617,58 +1355,28 @@ function renderSprint(root) {
   const s = State.sprint;
   const head = el('section', 'card paper-head');
   head.innerHTML = `<div class="card-h"><h3>Đang thi đấu · ${esc(sname(s.subject))}</h3>
-    <span class="spacer"></span><span class="q-timer" id="sprint-timer">4:10</span></div>`;
+    <span class="spacer"></span><span class="q-timer" id="sprint-timer">${fmtTime(s.seconds)}</span></div>`;
   root.appendChild(head);
 
   const body = el('div', 'paper-body');
+  const count = el('span', 'submit-count');
+  const updateCount = () => {
+    const n = s.questions.filter((q) => Grade.answered(q, State.sprintAnswers[q.id])).length;
+    count.textContent = `${n}/${s.questions.length} câu`;
+  };
+  const secondsLeft = () => Math.ceil(s.seconds - (Date.now() - State.sprintStarted) / 1000);
   s.questions.forEach((q, i) => {
-    const item = el('section', 'card pq');
-    item.innerHTML = `<div class="pq-top"><span class="badge">Câu ${i + 1}</span></div>`;
-    const stem = el('div', 'stem');
-    stem.textContent = q.stem;
-    item.appendChild(stem);
-
-    /*
-     * Hình của câu hỏi — Đấu trường cũng phải vẽ.
-     *
-     * Bản trước bỏ qua `q.figure` ở đây, nên một câu Toán có đồ thị hiện ra chỉ có đề bài:
-     * "Cho hàm số có bảng xét dấu đạo hàm như hình bên" mà không có hình. Học sinh không
-     * làm được, và tệ hơn là không biết mình đang thiếu gì.
-     *
-     * Dùng đúng cùng một khối `q-figure` như `renderQuestion` — một chỗ định nghĩa cách vẽ
-     * hình, không có hai đường xử lý khác nhau cho cùng một việc.
-     */
-    mountFigure(item, q);
-
-    if (q.type === 'mcq') {
-      const opts = el('div', 'opts');
-      Object.keys(q.options || {}).sort().forEach((k) => {
-        const b = el('button', 'opt');
-        b.innerHTML = `<span class="opt-key">${esc(k)}</span>`;
-        const t = el('span', 'opt-txt');
-        t.textContent = q.options[k];
-        b.appendChild(t);
-        b.addEventListener('click', () => {
-          State.sprintAnswers[q.id] = k;
-          $$('.opt', opts).forEach((n) => n.classList.remove('picked'));
-          b.classList.add('picked');
-        });
-        opts.appendChild(b);
-      });
-      item.appendChild(opts);
-    } else {
-      const inp = el('input', 'short-in');
-      inp.placeholder = 'Nhập đáp án…';
-      inp.type = 'text';
-      inp.addEventListener('input', () => { State.sprintAnswers[q.id] = inp.value.trim(); });
-      item.appendChild(inp);
-    }
-    body.appendChild(item);
-    typeset(item);
+    body.appendChild(renderPaperQuestion(q, i, State.sprintAnswers[q.id], (value) => {
+      if (State.sprint !== s) return;
+      if (secondsLeft() <= 0) { finishSprint(); return; }
+      State.sprintAnswers[q.id] = value;
+      updateCount();
+    }));
   });
   root.appendChild(body);
-
+  updateCount();
   const foot = el('div', 'paper-submit');
+  foot.appendChild(count);
   const stop = el('button', 'btn ghost', 'Bỏ lượt');
   stop.addEventListener('click', () => { clearInterval(window.__st); State.sprint = null; paint(false); });
   const goBtn = el('button', 'btn primary', 'Nộp lượt');
@@ -1679,28 +1387,22 @@ function renderSprint(root) {
 
   clearInterval(window.__st);
   window.__st = setInterval(() => {
-    const left = s.seconds - Math.round((Date.now() - State.sprintStarted) / 1000);
     const t = $('#sprint-timer');
-    if (t) t.textContent = fmtTime(Math.max(0, left));
-    if (left <= 0) { clearInterval(window.__st); finishSprint(); }
+    if (State.sprint !== s || !t) { clearInterval(window.__st); return; }
+    const left = secondsLeft();
+    t.textContent = fmtTime(Math.max(0, left));
+    if (left <= 0) finishSprint();
   }, 500);
 }
 
 function finishSprint() {
-  if (!State.sprint) return;
   clearInterval(window.__st);
   const s = State.sprint;
-  const elapsed = Math.min(s.seconds, Math.round((Date.now() - State.sprintStarted) / 1000));
-
-  let correct = 0, wrong = 0, weighted = 0, earned = 0;
-  for (const q of s.questions) {
-    const w = q.type === 'short_answer' ? 0.75 : 0.5;
-    weighted += w;
-    const ok = Grade.check(q.type, q.answer, State.sprintAnswers[q.id] || '');
-    if (ok) { correct += 1; earned += w; } else { wrong += 1; }
-  }
-
-  const base = weighted > 0 ? (earned / weighted) * 100 : 0;
+  if (!s || s.owner !== Progress.storageKey()) return;
+  const elapsed = Math.max(0, Math.min(s.seconds, Math.round((Date.now() - State.sprintStarted) / 1000)));
+  const { raw: outOf10, correct, detail } = Grade.paper(s.questions, State.sprintAnswers);
+  const wrong = detail.length - correct;
+  const base = outOf10 * 10;
   const speed = Math.max(0, Math.min(20, 20 * (1 - elapsed / s.seconds)));
   const score = Math.max(0, Math.min(120, Math.round(base + speed - 5 * wrong)));
 
@@ -1708,7 +1410,7 @@ function finishSprint() {
   p.sprints = p.sprints || [];
   p.sprints.push({ subject: s.subject, score, correct, total: s.questions.length,
     elapsed, at: new Date().toISOString() });
-  Progress.save();
+  Progress.reviewAnswers(detail);
 
   State.sprint = null;
   const root = $('#view');
@@ -1718,18 +1420,15 @@ function finishSprint() {
   head.innerHTML = `<div class="result-score">${score}<span>đ</span></div>
     <div class="result-meta">
       <p><b>${correct}/${s.questions.length}</b> câu đúng · ${fmtTime(elapsed)}</p>
-      <p class="tiny">${typeof Accounts !== 'undefined' && !Accounts.offline
-        ? 'Đã gửi điểm lần đấu lên máy chủ.' : 'Lưu trên máy này, không gửi đi đâu.'}</p>
+      <p class="tiny">${wrong} câu sai hoặc bỏ trống · Thưởng tốc độ ${speed.toFixed(1)} điểm</p>
     </div>`;
   root.appendChild(head);
 
-  /* điểm mastery cho lượt đấu: tỉ lệ làm đúng trên thang 10 (% của 10đ → +mastery) */
-  const outOf10 = weighted > 0 ? (earned / weighted) * 10 : 0;
   const pct = Math.round(Math.max(0, Math.min(10, outOf10)) * 10);
   const gain = Progress.finishSprint(outOf10);
   if (gain > 0) {
     Progress.addBoardPoints(s.subject, outOf10);
-    root.appendChild(el('p', 'tiny', `+${gain.toFixed(2)} điểm mastery (${pct}% của 10đ)`));
+    root.appendChild(el('p', 'tiny', `+${gain.toFixed(2)} điểm tích luỹ (${pct}% của 10đ)`));
   }
 
   /* Lượt đấu cũng được tính, nhưng id có `at` nên mỗi lượt là một sự kiện riêng — cày
@@ -1743,11 +1442,14 @@ function finishSprint() {
     });
   }
 
+  renderReview(root, detail);
   const act = el('div', 'paper-submit');
-  const again = el('button', 'btn primary', 'Xem bảng');
+  const again = el('button', 'btn primary', 'Lượt khác');
   again.addEventListener('click', () => paint(false));
   act.appendChild(again);
   root.appendChild(act);
+  window.scrollTo({ top: 0, behavior: 'auto' });
+  paintPoints(head);
 }
 
 /* ─────────────────────────────────────────────── Tiếng Anh */
@@ -1830,7 +1532,7 @@ function enBucketCounts() {
 
 function renderEnglish(root) {
   root.appendChild(el('div', 'sect-title',
-    '<h2>Tiếng Anh</h2><span class="sub">1.969 từ A2–C2 · 806 câu ngữ pháp</span>'));
+    `<h2>Tiếng Anh</h2><span class="sub">${Data.vocab().length.toLocaleString('vi-VN')} từ A2–C2 · ${Data.grammar().length} câu ngữ pháp</span>`));
 
   const seg = el('div', 'seg');
   [['vocab', 'Từ vựng'], ['quiz', 'Kiểm tra từ'], ['grammar', 'Ngữ pháp']].forEach(([id, label]) => {
@@ -1863,6 +1565,7 @@ function enVocab(root) {
     b.innerHTML = `<b>${esc(label)}</b><span>${n} từ</span>`;
     b.addEventListener('click', () => {
       enState.level = val;
+      enState.topic = enState.bucket = '';
       enState.page = 0;
       paint(false);
     });
@@ -1895,6 +1598,7 @@ function enVocab(root) {
       b.disabled = n === 0;
       b.addEventListener('click', () => {
         enState.bucket = on ? '' : bk.id;
+        enState.topic = '';
         enState.page = 0;
         paint(false);
       });
@@ -2035,43 +1739,35 @@ function enQuiz(root) {
     <p class="tiny quiz-ipa">${esc(q.ipa)}</p>`;
 
   const opts = el('div', 'opts');
+  card.appendChild(opts);
+  function showChoice(k, reward) {
+    enState.picked = k;
+    $$('.opt', opts).forEach((n) => {
+      const kk = $('.opt-key', n).textContent.trim();
+      n.disabled = true;
+      if (kk === q.answer) n.classList.add('right');
+      else if (kk === k) n.classList.add('wrong');
+    });
+    const right = k === q.answer;
+    const fb = Practice.feedback(q, k, right);
+    card.appendChild(fb);
+    if (right && reward) awardEnglish({ word: q.word }, 'vocab', fb);
+    const next = el('button', 'btn ghost', 'Từ khác');
+    next.style.marginTop = '10px';
+    next.addEventListener('click', () => {
+      enState.quiz = makeVocabQuiz(enState.quizLevel || '');
+      enState.picked = null;
+      paint(false);
+    });
+    fb.appendChild(next);
+  }
   Object.keys(q.options).sort().forEach((k) => {
     const b = el('button', 'opt');
-    b.innerHTML = `<span class="opt-key">${esc(k)}</span>`;
-    const t = el('span', 'opt-txt');
-    t.textContent = q.options[k];
-    b.appendChild(t);
-    b.addEventListener('click', () => {
-      if (enState.picked) return;
-      enState.picked = k;
-      $$('.opt', opts).forEach((n) => {
-        const kk = $('.opt-key', n).textContent.trim();
-        n.disabled = true;
-        if (kk === q.answer) n.classList.add('right');
-        else if (kk === k) n.classList.add('wrong');
-      });
-      const right = k === q.answer;
-      const fb = el('div', 'feedback ' + (right ? 'ok' : 'bad'));
-      fb.innerHTML = `<h4>${right ? '✓ Đúng' : '✕ Sai — đáp án ' + esc(q.answer)}</h4>`
-        + `<p class="tiny">${esc(q.word)} <b>${esc(q.meaning)}</b></p>`
-        + `<p>${esc(q.example)}</p>`;
-      card.appendChild(fb);
-
-      /* Điểm chỉ khi đúng VÀ là lần đầu gặp từ này — xem `awardEnglish`. */
-      if (right) awardEnglish({ word: q.word }, 'vocab', fb);
-
-      const next = el('button', 'btn ghost', 'Từ khác');
-      next.style.marginTop = '10px';
-      next.addEventListener('click', () => {
-        enState.quiz = makeVocabQuiz(enState.quizLevel || '');
-        enState.picked = null;
-        paint(false);
-      });
-      fb.appendChild(next);
-    });
+    b.innerHTML = `<span class="opt-key">${esc(k)}</span><span class="opt-txt">${esc(q.options[k])}</span>`;
+    b.addEventListener('click', () => { if (!enState.picked) showChoice(k, true); });
     opts.appendChild(b);
   });
-  card.appendChild(opts);
+  if (enState.picked) showChoice(enState.picked, false);
   root.appendChild(card);
 }
 
@@ -2206,14 +1902,14 @@ function awardEnglish(item, kind, feedbackNode) {
   if (feedbackNode) {
     const line = el('p', 'tiny');
     line.style.cssText = 'color:var(--ok);margin-top:6px';
-    line.textContent = '+' + gain.toFixed(2) + ' điểm mastery · '
+    line.textContent = '+' + gain.toFixed(2) + ' điểm tích luỹ · '
       + round2(EN_DAILY_CAP - p.enToday.points).toFixed(2) + '/2.00 còn lại hôm nay';
     feedbackNode.appendChild(line);
   }
 
   ServerSync.push({
     id,
-    kind: 'english_' + kind,
+    kind: 'english', // máy chủ dùng chung trần; id vẫn phân biệt từ vựng và ngữ pháp
     subject: 'anh',
     value: gain,
   });
@@ -2308,20 +2004,8 @@ function enGrammar(root) {
   stem.textContent = g.stem;
   card.appendChild(stem);
 
-  /*
-   * Hiện đáp án + giải thích. `wasRight` quyết định màu và câu dẫn:
-   *   true   đúng  — không nhắc lại đáp án, chỉ khen
-   *   false  sai   — nêu đáp án đúng để học sinh sửa ngay
-   *   null   bỏ qua — chỉ hiện đáp án
-   */
-  const reveal = (wasRight) => {
-    const fb = el('div', 'feedback ' + (wasRight === false ? 'bad' : 'ok'));
-    const head = wasRight === true ? '✓ Chính xác'
-      : wasRight === false ? '✕ Chưa đúng — đáp án: ' + esc(g.answer)
-      : 'Đáp án: ' + esc(g.answer);
-    fb.innerHTML = `<h4>${head}</h4>` +
-      (wasRight === true && g.cue ? `<p class="tiny">Từ gợi ý: <b>${esc(g.cue)}</b></p>` : '') +
-      `<p>${esc(g.explain)}</p>`;
+  const reveal = (wasRight, given = '') => {
+    const fb = Practice.feedback(g, given, wasRight);
     card.appendChild(fb);
     return fb;
   };
@@ -2344,8 +2028,7 @@ function enGrammar(root) {
           else if (kk === k) n.classList.add('wrong');
         });
         const ok = String(k).toUpperCase() === String(g.answer).toUpperCase();
-        const fb = reveal(ok);
-        typeset(fb);
+        const fb = reveal(ok, k);
         if (ok) awardEnglish(g, 'grammar', fb);
       });
       opts.appendChild(b);
@@ -2401,19 +2084,18 @@ function enGrammar(root) {
       const ok = g.shell === 'transform'
         ? Grade.sentence(g.answer, given)
         : Grade.check('short_answer', g.answer, given);
-      const fb = reveal(ok);
-      typeset(fb);
+      const fb = reveal(ok, given);
       if (ok) awardEnglish(g, 'grammar', fb);
     });
 
-    inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') submit.click(); });
+    inp.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) submit.click(); });
 
     /* Bỏ cuộc vẫn xem được đáp án nhưng KHÔNG được điểm — nếu không, đây là đường tắt
        lấy điểm mà không làm gì. */
     revealBtn.addEventListener('click', () => {
       if (answered) return;
       finish();
-      reveal(false);
+      reveal(null);
     });
 
     nextBtn.addEventListener('click', () => {
@@ -2426,7 +2108,7 @@ function enGrammar(root) {
     act.appendChild(nextBtn);
     card.appendChild(act);
 
-    setTimeout(() => inp.focus(), 60);
+    if (window.matchMedia?.('(hover: hover) and (pointer: fine)').matches) inp.focus({ preventScroll: true });
   }
 
   root.appendChild(card);
@@ -2476,7 +2158,7 @@ function pickGrammar(group) {
  */
 function renderFeedback(root) {
   root.appendChild(el('div', 'sect-title',
-    '<h2>Góp ý & báo lỗi</h2><span class="sub">giúp web tốt hơn — đọc hết trong bảng quản trị</span>'));
+    '<h2>Góp ý & báo lỗi</h2><span class="sub">Mô tả vấn đề và gửi kèm ảnh nếu cần.</span>'));
 
   const box = el('div', 'grid');
 
@@ -2521,7 +2203,7 @@ function renderFeedback(root) {
     <div class="card-h"><h3>2. Hình ảnh / tệp đính kèm</h3>
       <span class="spacer"></span><span class="tiny" id="fb-size">0 / 4 MB</span></div>
     <p class="tiny">Ảnh chụp màn hình, ảnh đề bài, PDF. Tối đa 5 tệp, 4 MB tổng.</p>
-    <input type="file" id="fb-file" accept="image/*,.pdf,.txt" multiple hidden>
+    <input type="file" id="fb-file" accept="image/png,image/jpeg,image/gif,image/webp,.pdf,.txt" multiple hidden>
     <div class="q-actions" style="margin-top:10px">
       <button class="btn" id="fb-pick">Chọn tệp</button>
     </div>
@@ -2539,11 +2221,12 @@ function renderFeedback(root) {
       const row = el('div', 'file-row');
       if (f.type.startsWith('image/')) {
         const img = document.createElement('img');
+        img.width = img.height = 48;
         img.src = 'data:' + f.type + ';base64,' + f.data;
         img.alt = f.name;
         row.appendChild(img);
       } else {
-        row.appendChild(el('span', 'file-icon', '📄'));
+        row.appendChild(el('span', 'file-icon', studyIcon('file')));
       }
       const name = el('span', 'file-name');
       name.textContent = f.name + ' · ' + (f.size / 1024).toFixed(0) + ' KB';
@@ -2594,13 +2277,27 @@ function renderFeedback(root) {
       <button class="btn primary" id="fb-send">Gửi</button>
       <button class="btn ghost" id="fb-copy">Sao chép nội dung</button>
     </div>
-    <p class="tiny" id="fb-status" style="margin-top:10px">
+    <p class="tiny" id="fb-status" role="status" style="margin-top:10px">
       Góp ý được gửi tới máy chủ. Nếu máy chủ không phản hồi, nội dung được lưu trên máy bạn
       và sẽ tự gửi lại khi mở lại trang — hoặc sao chép để gửi qua Zalo.</p>`;
   box.appendChild(send);
   root.appendChild(box);
 
   const status = $('#fb-status', send);
+  const retry = el('button', 'btn sm', 'Gửi lại');
+  const retryQueued = async () => {
+    retry.disabled = true;
+    const n = await Feedback.flushQueue();
+    if (n > 0) toast('Đã gửi lại ' + n + ' góp ý lưu tạm', 'ok');
+    const count = Feedback.queue().length;
+    retry.textContent = `Gửi lại ${count} góp ý chờ gửi`;
+    retry.hidden = !count;
+    retry.disabled = false;
+  };
+  retry.hidden = true;
+  retry.addEventListener('click', retryQueued);
+  send.appendChild(retry);
+  if (Feedback.kind === 'baoloi') $('[data-kind="baoloi"]', s1).click();
 
   $('#fb-copy', send).addEventListener('click', async () => {
     const text = Feedback.asText(textarea.value.trim() || '(chưa viết nội dung)',
@@ -2637,7 +2334,9 @@ function renderFeedback(root) {
       at: new Date().toISOString(),
     };
 
+    const files = Feedback.files;
     const r = await Feedback.submit(payload);
+    if (Feedback.files !== files) return;
 
     btn.disabled = false;
     btn.textContent = 'Gửi';
@@ -2656,20 +2355,20 @@ function renderFeedback(root) {
       status.style.color = 'var(--bad)';
       toast(r.error || 'Nội dung chưa hợp lệ', 'bad');
     } else {
-      status.textContent = 'Chưa gửi được tới máy chủ'
-        + (r.error ? ' (' + r.error + ')' : '')
-        + '. Nội dung đã lưu trên máy bạn — bấm "Sao chép nội dung" để gửi qua Zalo, hoặc thử lại sau.';
-      status.style.color = 'var(--bad)';
-      toast('Chưa gửi được — đã lưu tạm trên máy', 'bad');
+      status.textContent = r.saved ? 'Đã lưu trên máy, chưa gửi tới thầy. Web sẽ thử lại khi bạn mở Góp ý.'
+        : 'Chưa gửi và không lưu được trên máy. Hãy sao chép nội dung trước khi rời trang.';
+      status.style.color = 'var(--warn)';
+      if (r.saved) {
+        retry.textContent = `Gửi lại ${Feedback.queue().length} góp ý chờ gửi`;
+        retry.hidden = false;
+        textarea.value = '';
+        counter.textContent = '0/4000';
+        Feedback.files = [];
+        paintFiles();
+      }
     }
   });
-
-  /* Hàng đợi góp ý chưa gửi được (Render ngủ / mất mạng): thử xả lại mỗi lần vào trang.
-     Trước đây `enqueue` ghi mà không ai đọc — góp ý nằm chết trong localStorage. */
-  Feedback.flushQueue().then((n) => {
-    if (n > 0) toast('Đã gửi lại ' + n + ' góp ý lưu tạm', 'ok');
-  });
-
+  retryQueued();
   paintFiles();
 }
 
@@ -2681,7 +2380,7 @@ function renderProgress(root) {
 
   const p = Progress.load();
   const me = (typeof Accounts !== 'undefined') ? Accounts.current() : null;
-  const pts = (me && me.server) ? round2((Number(me.points) || 0) + p.points) : p.points;
+  const pts = currentPoints();
   const lessons = (me && me.server && Number.isFinite(Number(me.lessons)))
     ? Math.max(Object.keys(p.lessons).length, Number(me.lessons))
     : Object.keys(p.lessons).length;
@@ -2706,7 +2405,7 @@ function renderProgress(root) {
     row.innerHTML = `
       <span class="row-av">${esc(sname(id)[0])}</span>
       <span class="row-name">${esc(sname(id))}</span>
-      <span class="row-meta">${s.lessons} bài · ${s.best.toFixed(2)}/10</span>
+      <span class="row-meta">${s.lessons} bài · ${s.papers} đề · ${s.best.toFixed(2)}/10</span>
       <span class="badge ${s.advancedOpen ? 'ok' : ''}">${s.advancedOpen ? 'mở nâng cao' : 'chưa mở'}</span>`;
     per.appendChild(row);
   });
@@ -2719,12 +2418,12 @@ function renderProgress(root) {
   if (!ids.length) {
     hist.appendChild(el('p', 'tiny', 'Chưa làm đề nào.'));
   } else {
-    ids.slice(-15).reverse().forEach((id) => {
+    ids.sort((a, b) => Date.parse(p.papers[b].at) - Date.parse(p.papers[a].at)).slice(0, 15).forEach((id) => {
       const r = p.papers[id];
       const row = el('div', 'row');
       row.style.borderBottom = '1px solid var(--line)';
       row.innerHTML = `
-        <span class="row-name">${esc(id.replace('gen-', 'đề tạo · '))}</span>
+        <span class="row-name">${esc(r.title || Data.index().find((p) => p.id === id)?.title || id.replace('gen-', 'đề tạo · '))}</span>
         <span class="row-meta">${new Date(r.at).toLocaleDateString('vi-VN')}${r.ai ? ' · AI' : ''}</span>
         <span class="row-pts">${r.score.toFixed(2)}</span>`;
       hist.appendChild(row);
@@ -2762,34 +2461,43 @@ function openAccount(mode) {
 
   const me = (typeof Accounts !== 'undefined') ? Accounts.current() : null;
   sheet.hidden = false;
+  document.querySelector('.topbar').inert = true;
+  $('#view').inert = true;
+  $('.sheet-x', sheet).focus();
 
   const body = $('#auth-body');
   body.innerHTML = '';
 
   if (me) {
     const c = Accounts.classOf(me);
-    const p = Progress.state(me.username);
+    const p = Progress.state('');
+    const best = Math.max(Number(me.best) || 0, ...Object.values(Progress.load().best).map(n => Number(n) || 0));
+    $('#auth-note').textContent = me.server ? 'Tài khoản trực tuyến · ' + ServerSync.queue().length + ' lượt chờ đồng bộ.'
+      : 'Tài khoản và tiến độ chỉ lưu trên trình duyệt này.';
     body.appendChild(el('div', 'card', `
       <div class="card-h"><h3>${esc(me.display)}</h3></div>
-      <p class="tiny">@${esc(me.username)}${c ? ' · lớp ' + esc(c.name) + ' (' + esc(c.code) + ')' : ''}</p>
+      <p class="tiny">@${esc(me.username)}${c ? ' · Lớp ' + esc(c.code) : ''}</p>
       <div class="hero-stats" style="margin-top:12px;grid-template-columns:repeat(3,1fr)">
-        <div class="hero-stat"><b>${p.points.toFixed(2)}</b><span>điểm</span></div>
-        <div class="hero-stat"><b>${p.lessons}</b><span>bài</span></div>
-        <div class="hero-stat"><b>${p.best.toFixed(2)}</b><span>/10 cao nhất</span></div>
+        <div class="hero-stat"><b data-current-points>${currentPoints().toFixed(2)}</b><span>điểm</span></div>
+        <div class="hero-stat"><b>${Math.max(p.lessons, me.lessons)}</b><span>bài</span></div>
+        <div class="hero-stat"><b>${best.toFixed(2)}</b><span>/10 cao nhất</span></div>
       </div>`));
 
+    const profile = el('button', 'btn primary wide', 'Xem hồ sơ');
+    profile.style.marginTop = '12px';
+    profile.addEventListener('click', () => {
+      if (State.sprint && !confirm('Rời lượt đấu hiện tại để xem hồ sơ?')) return;
+      if (State.exam && !saveExamDraft() && !confirm('Không lưu được bản nháp. Vẫn rời bài?')) return;
+      closeAccount();
+      goTab('profile');
+    });
+    body.appendChild(profile);
     const out = el('button', 'btn danger wide', 'Đăng xuất');
     out.style.marginTop = '12px';
     out.addEventListener('click', () => {
       Accounts.logout();
-      Progress.data = null;      // đọc lại khoá của khách
-      paintWho();                // hồ sơ topbar về "Khách" ngay, không chờ lần vẽ điểm kế
-      closeAccount();
-      /* Đăng xuất phải đưa về cổng, không chỉ xoá session.
-         Nếu chỉ xoá session thì trang phía sau vẫn còn nguyên trong DOM — người vừa đăng
-         xuất vẫn đọc được nội dung của chính mình, và người dùng chung máy thấy nội dung đó
-         khi mở lại tab. Đóng cổng là cách duy nhất để thật sự ra khỏi. */
-      document.getElementById('view').innerHTML = '';
+      resetSessionView();
+      history.replaceState(null, '', '#home');
       showGate('login');
       toast('Đã đăng xuất', 'ok');
     });
@@ -2808,143 +2516,19 @@ function openAccount(mode) {
     return;
   }
 
-  /* chưa đăng nhập */
-  const seg = el('div', 'seg');
-  const panes = {};
-  [['login', 'Đăng nhập'], ['register', 'Tạo tài khoản']].forEach(([id, label]) => {
-    const b = el('button', 'seg-b' + (id === (mode || 'login') ? ' active' : ''), label);
-    b.addEventListener('click', () => {
-      $$('.seg-b', seg).forEach((x) => x.classList.toggle('active', x === b));
-      Object.entries(panes).forEach(([k, n]) => { n.hidden = k !== id; });
-    });
-    seg.appendChild(b);
-  });
-  body.appendChild(seg);
-
-  /* đăng nhập */
-  const login = el('div');
-  login.innerHTML = `
-    <label class="fld"><span>Tên đăng nhập</span>
-      <input id="ac-u" autocomplete="username" maxlength="24"></label>
-    <label class="fld"><span>Mật khẩu</span>
-      <input id="ac-p" type="password" autocomplete="current-password"></label>
-    <button class="btn primary wide" id="ac-go">Đăng nhập</button>
-    <p class="tiny" style="margin-top:10px">Chưa có tài khoản? Bấm "Tạo tài khoản".</p>`;
-  panes.login = login;
-  body.appendChild(login);
-
-  $('#ac-go', login).addEventListener('click', async () => {
-    const btn = $('#ac-go', login);
-    btn.disabled = true;
-    btn.textContent = 'Đang kiểm…';
-    try {
-      const u = await Accounts.login($('#ac-u', login).value, $('#ac-p', login).value);
-      Progress.data = null;
-      closeAccount();
-      paint();
-      paintPoints();
-      ServerSync.resume();
-      toast('Chào ' + u.display, 'ok');
-    } catch (e) {
-      /* `pending` là trường hợp thật và hay gặp: học sinh vừa đăng ký xong, thầy chưa duyệt.
-         Thông báo phải khác hẳn "sai mật khẩu" — nếu không em sẽ tưởng mình gõ sai và thử
-         lại mười lần. */
-      authMsg(e.message);
-      btn.disabled = false;
-      btn.textContent = 'Đăng nhập';
-    }
-  });
-
-  /* đăng ký */
-  const reg = el('div');
-  reg.hidden = (mode || 'login') !== 'register';
-  reg.innerHTML = `
-    <label class="fld"><span>Tên đăng nhập</span>
-      <input id="rg-u" autocomplete="username" maxlength="24" placeholder="3–24 ký tự, chữ thường"></label>
-    <label class="fld"><span>Mật khẩu</span>
-      <input id="rg-p" type="password" autocomplete="new-password" placeholder="ít nhất 6 ký tự"></label>
-    <label class="fld"><span>Tên hiển thị</span>
-      <input id="rg-d" maxlength="24" placeholder="Ví dụ: Minh Anh"></label>
-    <label class="fld"><span>Lớp</span>
-      <input id="rg-c" maxlength="10" placeholder="12A1, 12C12, 12D05"
-             inputmode="text" autocapitalize="characters" style="text-transform:uppercase"></label>
-    <button class="btn primary wide" id="rg-go">Tạo tài khoản</button>
-    <p class="tiny" style="margin-top:10px">${(typeof Accounts !== 'undefined' && Accounts.offline)
-      ? 'Máy chủ không phản hồi — tài khoản sẽ lưu trên máy này, không xếp hạng chung được.'
-      : 'Đăng ký xong thầy duyệt mới đăng nhập được. Không cần email, không số điện thoại.'}</p>`;
-  panes.register = reg;
-  body.appendChild(reg);
-
-  $('#rg-go', reg).addEventListener('click', async () => {
-    const btn = $('#rg-go', reg);
-    btn.disabled = true;
-    btn.textContent = 'Đang tạo…';
-    try {
-      const u = await Accounts.register({
-        username: $('#rg-u', reg).value,
-        password: $('#rg-p', reg).value,
-        display: $('#rg-d', reg).value,
-        cls: $('#rg-c', reg).value,
-      });
-
-      /* Đăng ký KHÔNG tự đăng nhập. Máy chủ trả `pending`, và người học phải thấy rõ việc
-         tiếp theo là chờ — không phải thử đăng nhập lại ngay rồi tưởng web hỏng. */
-      /* Đăng ký khi máy chủ không phản hồi: tài khoản chỉ sống trên máy này. Không có
-         thầy nào duyệt được, nên hiện đúng sự thật thay vì bắt chờ một lượt duyệt không
-         bao giờ tới — và vẫn cho vào học bằng tài khoản đó. */
-      if (u.local) {
-        Progress.data = null;
-        closeAccount();
-        paint();
-        paintPoints();
-        toast('Tạo tài khoản trên máy này · máy chủ chưa phản hồi', 'ok');
-        return;
-      }
-
-      if (u.pending) {
-        reg.innerHTML = `
-          <div class="card" style="text-align:center;padding:18px 14px">
-            <div style="font-size:1.75rem;line-height:1;margin-bottom:10px">⏳</div>
-            <h3 style="margin-bottom:6px">Đã gửi đăng ký</h3>
-            <p class="tiny">Tài khoản <b>@${esc(u.username)}</b> đang chờ thầy duyệt.</p>
-            <p class="tiny" style="margin-top:8px">Khi được duyệt, em quay lại đăng nhập.</p>
-          </div>`;
-
-        /* Nút quay lại, cùng lý do với cổng: câu hướng dẫn phải có phương tiện để làm theo. */
-        const back = el('button', 'btn primary wide', '← Quay lại đăng nhập');
-        back.style.marginTop = '12px';
-        back.addEventListener('click', () => {
-          reg.hidden = true;
-          login.hidden = false;
-          $$('.seg-b', seg).forEach((x) => x.classList.toggle('active', x.textContent === 'Đăng nhập'));
-          const inp = $('#ac-u', login);
-          if (inp) inp.value = u.username;
-          const pw = $('#ac-p', login);
-          if (pw) pw.focus();
-        });
-        reg.appendChild(back);
-
-        toast('Đã gửi đăng ký · chờ thầy duyệt', 'ok');
-        return;
-      }
-
-      Progress.data = null;
-      closeAccount();
-      paint();
-      paintPoints();
-      ServerSync.resume();
-      toast('Đã tạo tài khoản · lớp ' + (u.cls || '—'), 'ok');
-    } catch (e) {
-      authMsg(e.message);
-      btn.disabled = false;
-      btn.textContent = 'Tạo tài khoản';
-    }
-  });
+  closeAccount();
+  showGate(mode);
 }
 
 function closeAccount() {
   const sheet = $('#sheet-auth');
-  if (sheet) sheet.hidden = true;
+  if (sheet && !sheet.hidden) {
+    sheet.hidden = true;
+    $('#auth-body').replaceChildren();
+    document.querySelector('.topbar').inert = false;
+    $('#view').inert = false;
+    $('#avatar-btn')?.focus({ preventScroll: true });
+  }
   authMsg('');
 }
 
@@ -3088,25 +2672,14 @@ let lastPoints = null;
 function paintPoints(near) {
   const chip = $('#points-chip');
   if (!chip) return;
-
-  /* Số điểm hiển thị phải khớp với thứ hạng, và không được cộng hai lần.
-     `me.points` là điểm máy chủ — nó ĐÃ gồm mọi sự kiện đã gửi lên thành công.
-     `Progress.state('').points` là điểm đã cộng trên máy này — nó gồm cả phần chưa gửi.
-     Cộng thẳng hai số là tính trùng: lần trước hiện 0.41 + 0.37 = 0.78 trong khi bảng
-     xếp hạng ghi 0.41.
-     Phần chênh thật chỉ là những sự kiện còn nằm trong hàng đợi, chưa tới máy chủ. */
-  const me = (typeof Accounts !== 'undefined') ? Accounts.current() : null;
-  let now;
-  if (me && me.server) {
-    const pending = (typeof ServerSync !== 'undefined' && ServerSync.queue)
-      ? ServerSync.queue().reduce((a, e) => a + (Number(e.value) || 0), 0)
-      : 0;
-    now = round2((Number(me.points) || 0) + pending);
-  } else {
-    now = Progress.state('').points;
-  }
+  const now = currentPoints();
+  $$('[data-current-points]').forEach(n => { n.textContent = now.toFixed(2); });
+  const pending = ServerSync.queue().length;
+  chip.toggleAttribute('data-pending', pending > 0);
+  chip.title = pending ? `${pending} lượt chờ đồng bộ` : 'Điểm tích luỹ';
   chip.textContent = now.toFixed(2);
   paintWho();
+  if (Nav.tab === 'profile') paintSyncState();
 
   /* phát hiện điểm tăng để chạy hiệu ứng — không chạy khi mới tải trang */
   if (lastPoints !== null && now > lastPoints + 0.0001) {
@@ -3128,51 +2701,6 @@ function paintPoints(near) {
  * đó, và không nên giả vờ giấu. Cổng này chặn người **lướt vào xem**, không chặn người
  * quyết tâm đọc mã nguồn.
  */
-function showGate(mode) {
-  let g = document.getElementById('gate');
-  if (g) { g.hidden = false; return; }
-
-  g = document.createElement('div');
-  g.className = 'gate';
-  g.id = 'gate';
-
-  const me = (typeof Accounts !== 'undefined') ? Accounts.current() : null;
-  if (me) { g.hidden = true; return; }
-
-  g.innerHTML = `
-    <div class="gate-bg" aria-hidden="true"><i></i><i></i><i></i></div>
-    <div class="gate-box">
-      <div class="gate-brand">
-        <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor"
-             stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/>
-          <path d="M4 20.5A2.5 2.5 0 0 1 6.5 18H20"/>
-        </svg>
-        <b>Hcung</b>
-      </div>
-      <h1 class="gate-title">Đăng nhập để học</h1>
-      <p class="gate-sub">Cần tài khoản do thầy duyệt. Chưa có thì bấm “Tạo tài khoản” bên dưới.</p>
-      <div id="gate-body"></div>
-      <div class="auth-msg" id="gate-msg" hidden></div>
-      <p class="gate-foot">
-        <span id="gate-net">đang kiểm tra kết nối…</span>
-      </p>
-    </div>`;
-  document.body.appendChild(g);
-  document.body.classList.add('gated');
-
-  gatePane(mode || 'login');
-
-  /* Nói thật về trạng thái máy chủ — quan trọng vì đây là lý do duy nhất khiến đăng nhập hỏng */
-  const net = document.getElementById('gate-net');
-  if (typeof Accounts !== 'undefined') {
-    net.textContent = Accounts.offline
-      ? 'Máy chủ không phản hồi — đang dùng tài khoản lưu trên máy này.'
-      : 'Máy chủ đã kết nối. Điểm và bảng xếp hạng dùng chung.';
-    net.className = Accounts.offline ? 'warn' : 'ok';
-  }
-}
-
 function closeGate() {
   const g = document.getElementById('gate');
   if (g) g.remove();
@@ -3216,7 +2744,7 @@ function showModeration(mod, opts = {}) {
     document.body.appendChild(box);
   }
 
-  const icon = kind === 'timeout' ? '⏳' : kind === 'kicked' ? '↩' : '⛔';
+  const icon = studyIcon(kind === 'timeout' ? 'clock' : 'lock');
   const title = kind === 'timeout' ? 'Tạm khoá'
     : kind === 'kicked' ? 'Phiên đã bị đóng'
     : kind === 'pending' ? 'Chờ thầy duyệt'
@@ -3225,8 +2753,7 @@ function showModeration(mod, opts = {}) {
   /* Nút nằm trong chuỗi HTML, không `appendChild` sau — một lần dựng là một cây DOM đầy đủ,
      và không có trạng thái trung gian "khung đã hiện nhưng nút chưa có". */
   const action = kind === 'kicked' ? 'Đăng nhập lại'
-    : kind === 'timeout' ? 'Thử lại khi hết giờ'
-    : '';
+    : kind === 'timeout' && Accounts.token() ? 'Kiểm tra lại' : 'Quay lại đăng nhập';
 
   box.innerHTML = `
     <div class="mod-card">
@@ -3243,10 +2770,11 @@ function showModeration(mod, opts = {}) {
     btn.addEventListener('click', () => {
       /* Chỉ về cổng đăng nhập khi thật sự đứt phiên; tạm khoá còn hạn thì hỏi lại máy chủ,
          không đẩy người học về màn đăng nhập để gõ lại mật khẩu vô ích. */
-      if (kind === 'kicked') {
+      if (kind !== 'timeout' || !Accounts.token()) {
         hideModeration();
         if (typeof Accounts !== 'undefined') Accounts.clear();
-        if (typeof showGate === 'function') showGate('login');
+        resetSessionView();
+        showGate('login');
       } else {
         recheckModeration();
       }
@@ -3273,32 +2801,13 @@ function showModeration(mod, opts = {}) {
       const s = left % 60;
       n.textContent = 'Còn ' + (m > 0 ? m + ' phút ' : '') + s + ' giây';
     };
-    paint();
-    modTick = setInterval(paint, 1000);
+    if (until > Date.now()) { modTick = setInterval(paint, 1000); paint(); }
   }
 
   /* Đưa tiêu điểm vào nút hành động: người dùng bàn phím không bị kẹt trên một trang
      không có gì focus được. */
   if (btn) btn.focus();
 }
-function noticeKickOnce(me) {
-  if (!me) return;
-  const at = Number(me.kickedAt) || 0;
-  if (!at) return;
-  if (Date.now() - at > 12 * 3600 * 1000) return;   // cũ quá: không còn liên quan
-  const KEY = 'hcung_seen_kick_v1';
-  let seen = 0;
-  try { seen = Number(localStorage.getItem(KEY)) || 0; } catch { seen = 0; }
-  if (seen >= at) return;
-  try { localStorage.setItem(KEY, String(at)); } catch { /* không lưu được: vẫn báo */ }
-
-  const reason = String(me.modReason || '').trim();
-  showModeration({
-    kind: 'kicked',
-    reason: reason || 'Phiên đang dùng đã bị quản trị viên đóng.',
-  });
-}
-
 function hideModeration() {
   clearInterval(modTick);
   modTick = null;
@@ -3314,7 +2823,13 @@ function hideModeration() {
  * tra định kỳ khi đang học. Không có nó thì tài khoản được mở vẫn phải tải lại trang.
  */
 async function recheckModeration() {
-  if (typeof Accounts === 'undefined' || Accounts.offline) return;
+  if (!Accounts.token()) {
+    hideModeration();
+    Accounts.clear();
+    resetSessionView();
+    showGate('login');
+    return;
+  }
   await Accounts.refresh();
   const mod = Accounts.moderation;
   if (!mod) {
@@ -3334,174 +2849,6 @@ function gateMsg(text) {
   if (!m) return;
   m.textContent = text || '';
   m.hidden = !text;
-}
-
-/** Hai pane trong cổng: đăng nhập và đăng ký. Dùng lại đúng logic của `openAccount`. */
-function gatePane(mode) {
-  const body = document.getElementById('gate-body');
-  if (!body) return;
-  body.innerHTML = '';
-  gateMsg('');
-
-  const seg = el('div', 'seg gate-seg');
-  [['login', 'Đăng nhập'], ['register', 'Tạo tài khoản']].forEach(([id, label]) => {
-    const b = el('button', 'seg-b' + (mode === id ? ' active' : ''), label);
-    b.addEventListener('click', () => gatePane(id));
-    seg.appendChild(b);
-  });
-  body.appendChild(seg);
-
-  if (mode === 'register') return gateRegister(body);
-  return gateLogin(body);
-}
-
-function gateLogin(body) {
-  const box = el('div');
-  box.innerHTML = `
-    <label class="fld"><span>Tên đăng nhập</span>
-      <input id="gk-u" autocomplete="username" maxlength="24" autofocus></label>
-    <label class="fld"><span>Mật khẩu</span>
-      <input id="gk-p" type="password" autocomplete="current-password"></label>
-    <button class="btn primary wide" id="gk-go">Đăng nhập</button>`;
-  body.appendChild(box);
-
-  const go = async () => {
-    const btn = $('#gk-go', box);
-    btn.disabled = true;
-    btn.textContent = 'Đang kiểm…';
-    try {
-      const u = await Accounts.login($('#gk-u', box).value, $('#gk-p', box).value);
-      closeGate();
-      Progress.data = null;
-      enterSite();
-      paintWho();
-      toast('Chào ' + u.display, 'ok');
-      noticeKickOnce(Accounts.current());
-    } catch (e) {
-      btn.disabled = false;
-      btn.textContent = 'Đăng nhập';
-
-      /* Khoá / tạm khoá: hiện màn riêng có lý do và đồng hồ, thay vì một dòng chữ đỏ
-         trong cổng đăng nhập. `pending` vẫn là thông báo trong cổng — nó là bước tiếp
-         theo bình thường, không phải hình phạt. */
-      if (e.moderation && e.moderation.kind !== 'pending') {
-        if (typeof Accounts !== 'undefined') Accounts.moderation = e.moderation;
-        showModeration(e.moderation);
-        return;
-      }
-
-      gateMsg(e.code === 'pending'
-        ? e.message + ' (thầy chưa duyệt)'
-        : e.message);
-    }
-  };
-
-  $('#gk-go', box).addEventListener('click', go);
-  ['gk-u', 'gk-p'].forEach((id) => {
-    $('#' + id, box).addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
-  });
-
-  /*
-   * Chỉ tự focus ô tên đăng nhập khi nó **còn trống**.
-   *
-   * Khi quay lại từ màn "đã gửi đăng ký", tên đã được điền sẵn và ý định là gõ mật khẩu —
-   * nhưng `setTimeout` cũ vẫn chạy sau 60ms và cướp focus về ô tên, buộc người dùng phải
-   * Tab một lần nữa. Điều kiện `!inp.value` là đủ để phân biệt hai trường hợp.
-   */
-  setTimeout(() => {
-    const i = $('#gk-u', box);
-    if (!i) return;
-    if (i.value) {
-      const pw = $('#gk-p', box);
-      if (pw) pw.focus();
-      return;
-    }
-    i.focus();
-  }, 60);
-}
-
-function gateRegister(body) {
-  const box = el('div');
-  box.innerHTML = `
-    <label class="fld"><span>Tên đăng nhập</span>
-      <input id="gr-u" autocomplete="username" maxlength="24" placeholder="3–24 ký tự, chữ thường"></label>
-    <label class="fld"><span>Mật khẩu</span>
-      <input id="gr-p" type="password" autocomplete="new-password" placeholder="ít nhất 6 ký tự"></label>
-    <label class="fld"><span>Tên hiển thị</span>
-      <input id="gr-d" maxlength="24" placeholder="Ví dụ: Minh Anh"></label>
-    <label class="fld"><span>Lớp</span>
-      <input id="gr-c" maxlength="10" placeholder="12A1, 12C12, 12D05"
-             inputmode="text" autocapitalize="characters" style="text-transform:uppercase"></label>
-    <button class="btn primary wide" id="gr-go">Gửi đăng ký</button>
-    <p class="tiny" style="margin-top:10px">${(typeof Accounts !== 'undefined' && Accounts.offline)
-      ? 'Máy chủ không phản hồi — tài khoản sẽ lưu trên máy này.'
-      : 'Gửi xong phải chờ thầy duyệt mới đăng nhập được.'}</p>`;
-  body.appendChild(box);
-
-  $('#gr-go', box).addEventListener('click', async () => {
-    const btn = $('#gr-go', box);
-    btn.disabled = true;
-    btn.textContent = 'Đang gửi…';
-    try {
-      const u = await Accounts.register({
-        username: $('#gr-u', box).value,
-        password: $('#gr-p', box).value,
-        display: $('#gr-d', box).value,
-        cls: $('#gr-c', box).value,
-      });
-
-      /* May chu khong phan hoi: tai khoan chi song tren may nay, khong ai duyet duoc.
-         Cho vao hoc luon va noi that, thay vi bat cho mot luot duyet khong bao gio toi. */
-      if (u.local) {
-        closeGate();
-        Progress.data = null;
-        enterSite();
-        paintWho();
-        toast('Tạo tài khoản trên máy này · máy chủ chưa phản hồi', 'ok');
-        return;
-      }
-      if (u.pending) {
-        /*
-         * Màn "đã gửi đăng ký" phải có đường quay lại.
-         *
-         * Bản trước báo "Duyệt xong thì quay lại đây đăng nhập" mà không có nút nào để quay
-         * lại — người dùng bị kẹt, phải tải lại cả trang. Câu hướng dẫn không có phương tiện
-         * để làm theo là một lỗi, không phải chi tiết nhỏ.
-         */
-        body.innerHTML = `
-          <div class="gate-done">
-            <div class="gate-done-i">⏳</div>
-            <h3>Đã gửi đăng ký</h3>
-            <p class="tiny">Tài khoản <b>@${esc(u.username)}</b> đang chờ thầy duyệt.</p>
-            <p class="tiny">Duyệt xong thì quay lại đây đăng nhập.</p>
-          </div>`;
-
-        const back = el('button', 'btn primary wide', '← Quay lại đăng nhập');
-        back.style.marginTop = '16px';
-        back.addEventListener('click', () => {
-          /* Điền sẵn tên đăng nhập vừa tạo — người dùng không phải gõ lại, và không gõ sai. */
-          gatePane('login');
-          const inp = document.getElementById('gk-u');
-          if (inp) {
-            inp.value = u.username;
-            const pw = document.getElementById('gk-p');
-            if (pw) pw.focus();
-          }
-        });
-        body.appendChild(back);
-        return;
-      }
-
-      closeGate();
-      Progress.data = null;
-      enterSite();
-      toast('Đã tạo tài khoản · lớp ' + (u.cls || '—'), 'ok');
-    } catch (e) {
-      gateMsg(e.message);
-      btn.disabled = false;
-      btn.textContent = 'Gửi đăng ký';
-    }
-  });
 }
 
 /**
@@ -3526,6 +2873,7 @@ function paintWho() {
     return;
   }
 
+  paintPortrait($('#my-portrait'), me);
   nameEl.textContent = me.display || me.username || 'Khách';
   nameEl.title = me.display || '';
 
@@ -3541,184 +2889,132 @@ function paintWho() {
   clsEl.title = me.cls || '';
 }
 
+function resetSessionView() {
+  leaveActivity();
+  $('#public-profile')?.close();
+  closeAccount();
+  Progress.data = null;
+  lastPoints = null;
+  Feedback.reset();
+  Object.assign(enState, { quiz: null, picked: null, gram: null, page: 0, query: '' });
+  $('#view').replaceChildren();
+  $('#toasts').replaceChildren();
+  $('#points-chip').textContent = '0.00';
+  document.body.classList.remove('exam-mode');
+  paintWho();
+}
+
+function hasSession() { return !!Accounts.current(); }
+function gateOpen() { return !!$('#gate') || !!$('#mod-screen') || !!$('.curtain'); }
+
+function enterSite() {
+  if (!hasSession() || Accounts.moderation) return;
+  closeGate();
+  Progress.data = null;
+  lastPoints = null;
+  const bonus = Progress.loginBonus();
+  if (bonus > 0) toast('Đăng nhập hôm nay: +' + bonus.toFixed(2) + ' điểm', 'ok');
+  fromHash();
+  paint();
+  if (!Accounts.offline) ServerSync.resume();
+}
+
+let checkingSession = false;
+async function checkSession() {
+  if (checkingSession || document.hidden || $('#gate') || Accounts.offline || $('.curtain')) return;
+  checkingSession = true;
+  try {
+    if (Accounts.token()) await Accounts.refresh();
+    if ($('#gate')) return;
+    if (Accounts.kicked || !hasSession()) {
+      resetSessionView();
+      if (Accounts.kicked) showModeration({ kind: 'kicked', reason: Accounts.kicked.reason || 'Tài khoản vừa đăng nhập ở thiết bị khác.' });
+      else showGate('login');
+    } else if (Accounts.moderation) showModeration(Accounts.moderation);
+    else if ($('#mod-screen')) { hideModeration(); enterSite(); }
+    else {
+      const changed = lastPoints !== currentPoints();
+      paintPoints();
+      if (changed) refreshStandings();
+    }
+  } finally { checkingSession = false; }
+}
+
+async function loadStatus() {
+  const status = await Status.load();
+  if (!status) return;
+  const curtain = $('.curtain');
+  if (status.maintenance) {
+    if (!curtain) document.body.appendChild(Status.curtain(status.note));
+    for (const node of $$('.topbar, #view, #gate, #sheet-auth, #mod-screen')) node.inert = true;
+    return;
+  }
+  if (curtain) { location.reload(); return; }
+  const old = $('.annbar');
+  if (old && old.querySelector('#ann-text').textContent !== status.announcement) old.remove();
+  if (status.announcement && !$('.annbar') && loadStatus.dismissed !== status.announcement) {
+    const bar = Status.banner(status.announcement);
+    if (bar) {
+      $('.annbar-x', bar).addEventListener('click', () => { loadStatus.dismissed = status.announcement; });
+      $('.topbar').after(bar);
+    }
+  }
+}
+
+async function connectGate() {
+  const pending = Accounts.init();
+  gateConnection();
+  await pending;
+  gateConnection();
+  if (Accounts.moderation) return showModeration(Accounts.moderation);
+  if (Accounts.kicked) return showModeration({ kind: 'kicked', reason: Accounts.kicked.reason });
+  if (hasSession()) enterSite();
+}
+
 function boot() {
-  /*
-   * Cổng vào — phải đăng nhập trước khi thấy bất kỳ nội dung nào.
-   *
-   * ## Vì sao chặn ở đây, không phải ở từng tab
-   *
-   * Chặn rải rác trong từng hàm vẽ thì chỉ cần một chỗ quên là hở. Chặn ở `boot()` nghĩa
-   * là **không có gì được vẽ** cho tới khi biết người dùng là ai: toàn bộ nội dung, bộ câu
-   * hỏi, bảng xếp hạng, tiến độ — tất cả đều đi qua một cửa.
-   *
-   * ## Nhưng vẫn phải chịu được máy chủ chết
-   *
-   * Render ngủ sau 15 phút. Nếu chặn cứng thì cả lớp không học được vì một dịch vụ miễn phí.
-   * Nên có **đường dự phòng**: tài khoản lưu tại máy (cùng cơ chế cũ) vẫn dùng được khi
-   * máy chủ không trả lời. Cổng chặn người lạ, không chặn người có tài khoản trên máy này.
-   */
-  Progress.load();
+  ServerSync.onConfirmed = () => { paintPoints(); refreshStandings(); };
   Proctor.start();
-
-  $$('[data-go]').forEach((b) => b.addEventListener('click', (e) => {
+  $$('[data-go]').forEach(b => b.addEventListener('click', e => {
     e.preventDefault();
-    goTab(b.dataset.go === 'home' ? 'home' : b.dataset.go);
+    if (!gateOpen() && hasSession()) goTab(b.dataset.go);
   }));
-
-  const avatar = $('#avatar-btn');
-  if (avatar) avatar.addEventListener('click', () => openAccount('login'));
-  $$('[data-close]').forEach((b) => b.addEventListener('click', closeAccount));
-  document.addEventListener('keydown', (e) => {
+  $('#avatar-btn').addEventListener('click', () => openAccount('login'));
+  $$('[data-close]').forEach(b => b.addEventListener('click', closeAccount));
+  document.addEventListener('keydown', e => {
     if (e.key === 'Escape') closeAccount();
+    const sheet = $('#sheet-auth');
+    if (!sheet.hidden && e.key === 'Tab') {
+      const controls = $$('button:enabled, input:enabled', sheet).filter(b => b.getClientRects().length);
+      const first = controls[0], last = controls.at(-1);
+      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+    }
+    if (e.target.matches('.tabs .tab') && ['ArrowLeft', 'ArrowRight'].includes(e.key)) {
+      e.preventDefault();
+      const tabs = $$('.tabs .tab:not([hidden])');
+      const next = tabs[(tabs.indexOf(e.target) + (e.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length];
+      next.focus(); next.click();
+    }
   });
-
+  for (const event of ['pointerdown', 'keydown', 'input']) {
+    document.addEventListener(event, () => {
+      if (gateOpen() || Accounts.offline) return;
+      if (!Accounts.token()) { resetSessionView(); showGate('login'); return; }
+      Accounts.touch();
+    }, { capture: true, passive: true });
+  }
   initScrollShadow();
-
   window.addEventListener('hashchange', () => {
-    if (gateOpen()) return;
+    if (gateOpen() || !hasSession()) return;
+    leaveActivity();
     fromHash();
     paint(false);
   });
-
-  /* Trạng thái công khai — chạy trước cổng, để thông báo bảo trì vẫn hiện được. */
-  if (typeof Status !== 'undefined') {
-    Status.load().then((s) => {
-      if (!s) return;
-      if (s.maintenance) {
-        document.body.appendChild(Status.curtain(s.note));
-        setInterval(() => Status.load().then((x) => {
-          if (!x || !x.maintenance) location.reload();
-        }), 60000);
-        return;
-      }
-      const bar = Status.banner(s.announcement);
-      if (bar) {
-        const header = document.querySelector('.topbar');
-        if (header && header.parentNode) header.parentNode.insertBefore(bar, header.nextSibling);
-      }
-    });
-  }
-
-  /*
-   * Trình tự khởi động:
-   *   1. hỏi máy chủ xem có phiên còn sống không
-   *   2. có phiên → mở cổng, vẽ trang
-   *   3. không có → dựng màn đăng nhập, **không vẽ gì cả**
-   */
-  /*
-   * Dựng cổng NGAY, trước khi hỏi máy chủ.
-   *
-   * `Accounts.init()` chờ tối đa 12 giây — khởi động lạnh Render có thể mất tới ~1 phút, 3 giây
-   * sẽ bảo "mất mạng" giả. Nếu đợi nó xong mới
-   * dựng cổng thì suốt 3 giây đó người dùng thấy một trang trống chỉ có thanh tab — và nếu
-   * mạng chậm hơn, họ tưởng web hỏng.
-   *
-   * Dựng trước, rồi khi biết đã có phiên thì gỡ đi. Trường hợp có phiên sẵn: cổng nhấp nháy
-   * một nhịp rất ngắn — chấp nhận được, vì nó nhanh hơn nhiều so với 3 giây trống.
-   */
-  const hasLocal = typeof Accounts !== 'undefined' && !!Accounts.current();
-  if (!hasLocal) showGate('login');
-
-  const ready = (typeof Accounts !== 'undefined')
-    ? Accounts.init()
-    : Promise.resolve({ online: false });
-
-  ready.then(() => {
-    if (typeof Accounts !== 'undefined') {
-      const me = Accounts.current();
-      const av = $('#avatar-initial');
-      if (av) av.hidden = true;
-      paintWho();
-
-      /* Cổng đã dựng trước đó: cập nhật lại dòng trạng thái mạng cho đúng sự thật. */
-      const net = document.getElementById('gate-net');
-      if (net) {
-        net.textContent = Accounts.offline
-          ? 'Máy chủ không phản hồi — đang dùng tài khoản lưu trên máy này.'
-          : 'Máy chủ đã kết nối. Điểm và bảng xếp hạng dùng chung.';
-        net.className = Accounts.offline ? 'warn' : 'ok';
-      }
-    }
-
-    /* Bị gián hạn: hiện lý do trước, đừng mở cổng đăng nhập. Token còn đó, chỉ là máy chủ
-       từ chối — đẩy về màn đăng nhập sẽ khiến người học gõ lại mật khẩu vô ích. */
-    if (typeof Accounts !== 'undefined' && Accounts.moderation) {
-      showModeration(Accounts.moderation);
-      return;
-    }
-
-    if (!hasSession()) {
-      if (!document.getElementById('gate')) showGate('login');
-      return;
-    }
-
-    closeGate();
-    enterSite();
-
-    /* Bị đứt phiên trước đó: báo đúng một lần trên máy này, kèm lý do thầy đã ghi. */
-    noticeKickOnce(Accounts.current());
-
-    /* Kiểm định kỳ: thầy bấm khoá trong lúc em đang học thì màn hình phải đổi trong vòng
-       một phút, kèm lý do — chứ không đợi tới lần tải trang sau. 60 giây là mức cân bằng
-       giữa độ trễ phát hiện và số request mỗi lớp gửi lên Render. */
-    setInterval(() => {
-      if (document.hidden) return;
-      if (typeof Accounts === 'undefined' || Accounts.offline) return;
-      /* Không còn token nghĩa là phiên đã hết (quá 5 phút không thao tác, hoặc bị đá ở
-         máy khác). Trước đây chỉ `return`, nên trang cũ đứng nguyên và người dùng tưởng
-         mình vẫn đăng nhập. Đang làm đề thì bỏ qua: đồng hồ đề đã gia hạn phiên mỗi giây. */
-      if (!Accounts.token()) {
-        if (State.exam) return;
-        Accounts.clear();
-        Progress.data = null;
-        const v = document.getElementById('view');
-        if (v) v.innerHTML = "";
-        if (typeof showGate === 'function') showGate('login');
-        return;
-      }
-      Accounts.refresh().then(() => {
-        /* Bị đá vì đăng nhập ở máy khác: màn riêng, lý do riêng. Không dùng chung màn
-           "bị khoá" — hai chuyện khác nhau, và người học cần biết mình có bị xử lý hay không. */
-        if (Accounts.kicked) {
-          /* Dùng chung màn gián hạn nhưng với `kind: 'kicked'` — nó đã có sẵn biểu tượng,
-             tiêu đề và nút "Đăng nhập lại" đúng cho trường hợp này. Viết màn mới sẽ là
-             hai chỗ phải sửa mỗi lần đổi câu chữ. */
-          showModeration({
-            kind: 'kicked',
-            reason: 'Tài khoản vừa đăng nhập ở thiết bị khác. Máy này đã bị đóng phiên.',
-          });
-          return;
-        }
-        if (Accounts.moderation) showModeration(Accounts.moderation);
-      }).catch(() => { /* mất mạng: lần sau thử tiếp */ });
-    }, 60000);
-  });
+  showGate('login');
+  connectGate();
+  if (Status.api) { loadStatus(); setInterval(loadStatus, 60000); }
+  setInterval(checkSession, 60000);
+  document.addEventListener('visibilitychange', checkSession);
 }
-
-/** Có ai đang đăng nhập không — ở tầng máy chủ hay tầng máy này. */
-function hasSession() {
-  if (typeof Accounts === 'undefined') return true;   // không có module tài khoản: để web mở
-  return !!Accounts.current();
-}
-
-/** Cổng đang mở (chưa vào web). Dùng để chặn `hashchange` vẽ trộm nội dung. */
-function gateOpen() {
-  const g = document.getElementById('gate');
-  return !!g && !g.hidden;
-}
-
-/** Vào web lần đầu: vẽ trang, phát thưởng đăng nhập, nối hàng đợi điểm. */
-function enterSite() {
-  const bonus = Progress.loginBonus();
-  if (bonus > 0) toast('Đăng nhập hôm nay: +' + bonus.toFixed(2) + ' điểm', 'ok');
-
-  fromHash();
-  paint();
-  paintPoints();
-
-  if (typeof Accounts !== 'undefined' && !Accounts.offline) ServerSync.resume();
-  if (State.view === 'board') paint(false);
-}
-
 
 window.addEventListener('DOMContentLoaded', boot);

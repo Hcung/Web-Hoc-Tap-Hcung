@@ -1,44 +1,168 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="vi">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="color-scheme" content="dark">
-<meta name="robots" content="noindex, nofollow">
-<title>Hcung · Quản trị</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="admin.css">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#0b1525">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Quản trị · Hcung</title>
+  <link rel="icon" href="/assets/book.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="admin.css">
+  <script defer src="admin.js"></script>
 </head>
 <body>
-
-<header class="topbar">
-  <div class="wrap topbar-inner">
-    <span class="brand">
-      <span class="brand-mark" aria-hidden="true">◆</span>
-      <span class="brand-txt"><b>Hcung</b><i>Quản trị · chỉ trên máy này</i></span>
-    </span>
-
-    <nav class="tabs" role="tablist">
-      <button class="tab active" data-go="overview">Tổng quan</button>
-      <button class="tab" data-go="content">Nội dung</button>
-      <button class="tab" data-go="data">Dữ liệu</button>
-      <button class="tab" data-go="classes">Lớp</button>
-      <button class="tab" data-go="feedback">Góp ý</button>
-      <button class="tab" data-go="tools">Công cụ</button>
-    </nav>
-
-    <div class="topbar-right">
-      <a class="btn ghost sm" href="/" target="_blank" rel="noopener">Mở web ↗</a>
+  <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="outside" viewBox="0 0 24 24"><path d="M13 4h7v7m0-7L10 14M9 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></symbol>
+    <symbol id="overview-icon" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="10" rx="1.5"/><rect x="14" y="3" width="7" height="6" rx="1.5"/><rect x="14" y="13" width="7" height="8" rx="1.5"/><rect x="3" y="17" width="7" height="4" rx="1.5"/></symbol>
+    <symbol id="bell" viewBox="0 0 24 24"><path d="M18 9a6 6 0 0 0-12 0c0 6-3 6-3 8h18c0-2-3-2-3-8M10 20a2.3 2.3 0 0 0 4 0"/></symbol>
+    <symbol id="group" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2 20v-1a6 6 0 0 1 6-5h2a6 6 0 0 1 6 5v1M16 5a3.5 3.5 0 0 1 0 6.5m2 3a5 5 0 0 1 4 5.5"/></symbol>
+    <symbol id="chat" viewBox="0 0 24 24"><path d="M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-6 4V6a2 2 0 0 1 2-2Z M7 9h10M7 13h6"/></symbol>
+    <symbol id="database" viewBox="0 0 24 24"><ellipse cx="12" cy="6" rx="8.5" ry="3.3"/><path d="M3.5 6v12a8.5 3.3 0 0 0 17 0V6M3.5 12a8.5 3.3 0 0 0 17 0"/></symbol>
+    <symbol id="sliders" viewBox="0 0 24 24"><path d="M3 7h4m5 0h9M3 17h9m5 0h4"/><circle cx="9.5" cy="7" r="2.5"/><circle cx="14.5" cy="17" r="2.5"/></symbol>
+    <symbol id="refresh" viewBox="0 0 24 24"><path d="M20 10a8 8 0 1 0-1.4 7M20 4v6h-6"/></symbol>
+    <symbol id="check" viewBox="0 0 24 24"><path d="m7.5 12 3 3 6-6"/><circle cx="12" cy="12" r="9"/></symbol>
+    <symbol id="export-icon" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M3 15v4a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-4"/></symbol>
+    <symbol id="folder" viewBox="0 0 24 24"><path d="M3 19V5a1 1 0 0 1 1-1h6l2 3h8a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1ZM3 10h18"/></symbol>
+    <symbol id="search" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></symbol>
+  </svg>
+  <button type="button" class="skip" id="skip">Đến nội dung chính</button>
+  <header class="masthead">
+    <div class="wrap">
+      <div class="scope">
+        <a class="brand" href="#overview"><img src="/assets/book.svg" alt="" width="40" height="40"><strong>Hcung</strong><span>Quản trị</span></a>
+        <a class="btn open-site" href="/" target="_blank" rel="noopener noreferrer">Mở trang học<svg aria-hidden="true"><use href="#outside"/></svg></a>
+      </div>
+      <nav class="tabs" aria-label="Quản trị">
+        <a class="tab" href="#overview" data-go="overview"><svg aria-hidden="true"><use href="#overview-icon"/></svg>Tổng quan</a>
+        <a class="tab" href="#content" data-go="content"><svg aria-hidden="true"><use href="#bell"/></svg>Nội dung</a>
+        <a class="tab" href="#classes" data-go="classes"><svg aria-hidden="true"><use href="#group"/></svg>Lớp học</a>
+        <a class="tab" href="#feedback" data-go="feedback"><svg aria-hidden="true"><use href="#chat"/></svg>Góp ý</a>
+        <a class="tab" href="#data" data-go="data"><svg aria-hidden="true"><use href="#database"/></svg>Dữ liệu</a>
+        <a class="tab" href="#tools" data-go="tools"><svg aria-hidden="true"><use href="#sliders"/></svg>Công cụ</a>
+      </nav>
     </div>
-  </div>
-</header>
+  </header>
 
-<main class="wrap main" id="view"></main>
+  <main class="wrap" id="view">
+    <noscript>Hãy bật JavaScript để sử dụng bảng quản trị.</noscript>
+    <div class="view-head">
+      <div><h1 id="title" tabindex="-1">Tổng quan</h1><p id="subtitle"></p></div>
+      <button type="button" class="btn" id="reload" hidden><svg aria-hidden="true"><use href="#refresh"/></svg>Tải lại</button>
+    </div>
+    <div id="pending" class="loading" role="status" hidden>Đang tải dữ liệu…</div>
+    <div id="problem" class="panel" role="alert" hidden>
+      <p id="problem-text"></p><button type="button" class="btn" id="retry">Thử lại</button>
+    </div>
 
-<div class="toasts" id="toasts" aria-live="polite"></div>
+    <section data-view="overview" aria-label="Tổng quan" hidden>
+      <div class="summary panel">
+        <div class="papers">
+          <div class="ring" id="paper-ring"><div><strong data-stat="papers"></strong><span>đề thi</span></div></div>
+          <div class="breakdown">
+            <p><strong data-stat="examQuestions"></strong> câu trong đề</p>
+            <dl class="legend">
+              <div><dt>Cơ bản</dt><dd data-stat="basic"></dd></div>
+              <div><dt>Nâng cao</dt><dd data-stat="advanced"></dd></div>
+            </dl>
+          </div>
+        </div>
+        <dl class="counts">
+          <div><dt>Câu ôn tập</dt><dd data-stat="bank"></dd></div>
+          <div><dt>Từ vựng</dt><dd data-stat="vocab"></dd></div>
+          <div><dt>Câu ngữ pháp</dt><dd data-stat="grammar"></dd></div>
+          <div><dt>Dung lượng tệp</dt><dd data-stat="sizeMB"></dd></div>
+        </dl>
+      </div>
+      <p class="result" id="summary-alert" role="status" hidden></p>
+      <section class="panel">
+        <div class="row-head">
+          <h2>Tệp trang học <span id="file-count"></span></h2>
+          <label class="search"><svg aria-hidden="true"><use href="#search"/></svg><input type="search" id="file-filter" placeholder="Tìm tên tệp" aria-label="Tìm tên tệp"></label>
+        </div>
+        <table aria-label="Tệp HTML, CSS và JavaScript"><thead><tr><th scope="col">Tên tệp</th><th scope="col">Dung lượng</th><th scope="col">Trạng thái</th></tr></thead><tbody id="file-rows"></tbody></table>
+        <p class="empty" id="no-files" role="status" hidden>Không tìm thấy tệp phù hợp.</p>
+      </section>
+    </section>
 
-<script src="admin.js"></script>
+    <section data-view="content" class="forms" aria-label="Nội dung trang học" hidden>
+      <form id="ann-form" class="panel">
+        <h2>Thông báo đầu trang</h2>
+        <label for="ann-text">Nội dung thông báo</label>
+        <textarea id="ann-text" rows="4" maxlength="4000" aria-describedby="ann-hint"></textarea>
+        <p class="help" id="ann-hint">Để trống rồi lưu để gỡ thông báo.</p>
+        <div class="preview"><span>Xem trước</span><p id="ann-preview"></p></div>
+        <button class="btn primary" id="ann-save">Lưu thông báo</button>
+        <p class="result" id="ann-msg" role="status" hidden></p>
+      </form>
+      <form id="mnt-form" class="panel">
+        <h2>Chế độ bảo trì</h2>
+        <label class="switch"><input type="checkbox" role="switch" id="mnt-on"><span aria-hidden="true"></span>Bật bảo trì</label>
+        <label for="mnt-note">Lời nhắn khi bảo trì</label>
+        <textarea id="mnt-note" rows="4" maxlength="4000" aria-describedby="mnt-hint"></textarea>
+        <p class="help" id="mnt-hint">Khi bật, trang học nhận được trạng thái này sẽ hiện lời nhắn thay cho bài học.</p>
+        <button class="btn primary" id="mnt-save">Lưu bảo trì</button>
+        <p class="result" id="mnt-msg" role="status" hidden></p>
+      </form>
+      <form id="tun-form" class="panel wide">
+        <h2>Địa chỉ nhận thông báo</h2>
+        <p>Trang học dùng địa chỉ này để đọc thông báo và trạng thái bảo trì, không phải để đăng nhập. Sau khi thay đổi, hãy đăng lại trang tĩnh.</p>
+        <label for="tun-url">Địa chỉ tunnel</label>
+        <input id="tun-url" type="url" inputmode="url" spellcheck="false" maxlength="2048" placeholder="https://ten-mien.trycloudflare.com" autocomplete="off">
+        <div class="actions"><button class="btn primary" id="tun-save">Lưu địa chỉ</button><button class="btn" id="tun-clear" type="button">Xoá địa chỉ</button></div>
+        <p class="result" id="tun-msg" role="status" hidden></p>
+      </form>
+    </section>
+
+    <section data-view="classes" class="panel" aria-label="Lớp học" hidden>
+      <div class="row-head">
+        <h2>Danh sách lớp <span id="class-count"></span></h2>
+        <a class="btn primary" id="class-admin" target="_blank" rel="noopener noreferrer" hidden>Mở quản trị tài khoản<svg aria-hidden="true"><use href="#outside"/></svg></a>
+      </div>
+      <p id="class-origin" class="help"></p>
+      <ul id="cls-list" class="class-list"></ul>
+      <p id="no-classes" class="empty" hidden>Máy chủ tài khoản chưa có lớp nào.</p>
+    </section>
+
+    <section data-view="feedback" aria-label="Góp ý và báo lỗi" hidden>
+      <div class="row-head">
+        <h2 id="feedback-total"></h2>
+        <button class="btn" type="button" id="open-feedback" data-run="open-feedback" data-output="feedback-log"><svg aria-hidden="true"><use href="#folder"/></svg>Mở thư mục góp ý</button>
+      </div>
+      <p id="feedback-log" class="result" role="status" hidden></p>
+      <div id="reports" class="stack"></div>
+      <nav id="pages" class="pagination" aria-label="Trang góp ý" hidden>
+        <button class="btn" type="button" id="feedback-prev">Trang trước</button>
+        <span id="page-info" aria-live="polite"></span>
+        <button class="btn" type="button" id="feedback-next">Trang sau</button>
+      </nav>
+    </section>
+
+    <section data-view="data" class="panel" aria-label="Xuất dữ liệu" hidden>
+      <h2>Xuất bản xem trước</h2>
+      <p>Chuyển các tệp JSON nguồn thành tệp JavaScript trong <code>dist/from-source/data/</code>. Thao tác này không ghi đè trang học trong <code>docs/</code>.</p>
+      <p>Bản nguồn có thể khác các câu hỏi và từ vựng đã biên tập. Hãy đối chiếu trước khi sử dụng.</p>
+      <button class="btn primary" type="button" id="export" data-run="export" data-output="export-log"><svg aria-hidden="true"><use href="#export-icon"/></svg>Xuất bản xem trước</button>
+      <pre class="result" id="export-log" role="status" hidden></pre>
+    </section>
+
+    <section data-view="tools" class="panel" aria-label="Công cụ kiểm tra" hidden>
+      <div class="tool">
+        <div><h2>Ngân hàng đề</h2><p>Đối chiếu số câu, mã đề, học kỳ và định dạng đáp án với chỉ mục của từng môn.</p></div>
+        <button class="btn primary" type="button" id="test-data" data-run="check-data" data-output="data-log"><svg aria-hidden="true"><use href="#check"/></svg>Kiểm tra dữ liệu</button>
+        <pre class="result" id="data-log" role="status" hidden></pre>
+      </div>
+      <div class="tool">
+        <div><h2>Tệp giao diện</h2><p>Kiểm tra các tệp JS và CSS được liên kết từ trang học và trang quản trị. Không tải tài nguyên bên ngoài.</p></div>
+        <button class="btn" type="button" id="test-ui" data-run="check-ui" data-output="ui-log"><svg aria-hidden="true"><use href="#check"/></svg>Kiểm tra giao diện</button>
+        <pre class="result" id="ui-log" role="status" hidden></pre>
+      </div>
+      <div class="tool">
+        <div><h2>Thư mục trang học</h2><p>Mở <code>docs/</code> trên máy Windows đang chạy bảng quản trị.</p></div>
+        <button class="btn" type="button" id="open-docs" data-run="open-docs" data-output="folder-log"><svg aria-hidden="true"><use href="#folder"/></svg>Mở thư mục docs</button>
+        <p class="result" id="folder-log" role="status" hidden></p>
+      </div>
+    </section>
+  </main>
 </body>
 </html>

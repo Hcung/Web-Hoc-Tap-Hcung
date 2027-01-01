@@ -1,38 +1,53 @@
-import { setCorsHeaders } from "./security.js";
+/** Chỉ lỗi kiểm tra đầu vào được phép trả nguyên văn cho người gọi. */
+export class RequestError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
 
-/** Đọc thân JSON, có chặn kích thước. Cùng hình dạng với bản ở VuaLụi. */
-export function readJsonBody(req, maxBytes = 12 * 1024 * 1024) {
-  return new Promise((resolve, reject) => {
-    const chunks = [];
-    let total = 0;
-    req.on("data", (chunk) => {
-      total += chunk.length;
-      if (total > maxBytes) {
-        reject(new Error("Payload too large"));
-        req.destroy();
-        return;
-      }
-      chunks.push(chunk);
-    });
-    req.on("end", () => {
-      if (chunks.length === 0) {
-        resolve({});
-        return;
-      }
-      try {
-        resolve(JSON.parse(Buffer.concat(chunks).toString("utf8")));
-      } catch {
-        reject(new Error("Invalid JSON"));
-      }
-    });
-    req.on("error", reject);
-  });
+/** Các API nhận một đối tượng JSON. Chỉ route đính kèm mới cần thân lớn. */
+export async function readJsonBody(req, maxBytes = 16 * 1024) {
+  const tooLarge = () => new RequestError(413, "Nội dung gửi lên quá lớn.");
+  if (Number(req.headers["content-length"]) > maxBytes) {
+    req.resume();
+    throw tooLarge();
+  }
+
+  let size = 0;
+  const chunks = [];
+  // Không destroy socket khi vượt giới hạn: trình duyệt cần nhận được HTTP 413.
+  for await (const chunk of req.iterator({ destroyOnReturn: false })) {
+    const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    size += bytes.length;
+    if (size > maxBytes) {
+      req.resume();
+      throw tooLarge();
+    }
+    chunks.push(bytes);
+  }
+  if (!size) return {};
+
+  let data;
+  try {
+    data = JSON.parse(Buffer.concat(chunks, size).toString("utf8"));
+  } catch {
+    throw new RequestError(400, "JSON không hợp lệ.");
+  }
+  if (!data || typeof data !== "object" || Array.isArray(data)) {
+    throw new RequestError(400, "Cần một đối tượng JSON.");
+  }
+  return data;
 }
 
 export function sendJson(res, statusCode, payload, req) {
-  setCorsHeaders(res, req);
-  res.writeHead(statusCode, { "Content-Type": "application/json; charset=utf-8" });
-  res.end(JSON.stringify(payload));
+  const body = JSON.stringify(payload);
+  res.writeHead(statusCode, {
+    "Content-Type": "application/json; charset=utf-8",
+    "Content-Length": Buffer.byteLength(body),
+    "Cache-Control": "no-store",
+  });
+  res.end(req?.method === "HEAD" ? undefined : body);
 }
 
 export function sendText(res, statusCode, body) {
@@ -40,5 +55,5 @@ export function sendText(res, statusCode, body) {
     "Content-Type": "text/plain; charset=utf-8",
     "Cache-Control": "no-store",
   });
-  res.end(body);
+  res.end(res.req?.method === "HEAD" ? undefined : body);
 }

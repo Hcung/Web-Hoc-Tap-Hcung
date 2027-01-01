@@ -10,7 +10,11 @@
   },
   "scripts": {
     "start": "node server.js",
-    "check": "node --check server.js"
+    "build": "node scripts/build.mjs",
+    "export": "node scripts/export.mjs",
+    "test": "node --test test/*.test.mjs",
+    "test:ui": "npm run build && node scripts/ui-check.mjs",
+    "check": "node --check server.js && node scripts/build.mjs --check && npm test"
   },
   "dependencies": {}
 }

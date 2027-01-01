@@ -12,6 +12,7 @@ cd /d "%~dp0"
 
 if /i "%1"=="push"   goto push
 if /i "%1"=="export" goto export
+if /i "%1"=="build" goto build
 if /i "%1"=="check"  goto check
 
 where node >nul 2>nul
@@ -35,51 +36,17 @@ node server.js
 if errorlevel 1 pause
 exit /b 0
 
+:build
+call npm.cmd run build
+exit /b %errorlevel%
+
 :export
-where python >nul 2>nul
-if errorlevel 1 (
-  echo [loi] khong thay python
-  pause
-  exit /b 1
-)
-echo Dang xuat lai du lieu...
-python "..\study-and-docs\export_data_js.py"
-echo.
-echo Xong. Kiem tra docs\data\
-pause
-exit /b 0
+call npm.cmd run export
+exit /b %errorlevel%
 
 :check
-where node >nul 2>nul
-if errorlevel 1 (
-  echo [loi] khong thay node
-  pause
-  exit /b 1
-)
-echo Kiem tra cu phap cac tep js...
-node --check server.js
-node --check admin\admin.js
-node --check docs\app.js
-node --check docs\core.js
-node --check docs\data.js
-node --check docs\status.js
-node --check docs\feedback.js
-if errorlevel 1 (
-  echo.
-  echo [loi] co tep js sai cu phap
-  pause
-  exit /b 1
-)
-echo Tat ca tep js hop le.
-echo.
-echo Kiem tra co che cham diem va dao dap an...
-where python >nul 2>nul
-if errorlevel 1 goto checkdone
-python "..\study-and-docs\tests\test_core.py"
-python "..\study-and-docs\tests\test_shuffle.py"
-:checkdone
-pause
-exit /b 0
+call npm.cmd run check
+exit /b %errorlevel%
 
 :push
 where git >nul 2>nul

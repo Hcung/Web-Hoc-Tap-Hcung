@@ -1,67 +1,68 @@
-import { setCorsHeaders, setSecurityHeaders, isLocalRequest } from "./security.js";
-import { sendJson } from "./bodyParser.js";
+import { setCorsHeaders, setSecurityHeaders, isLocalRequest, createWriteLimiter } from "./security.js";
+import { RequestError, sendJson } from "./bodyParser.js";
 
-/**
- * Định tuyến, theo đúng khuôn của VuaLụi.VIen/server/src/http/router.js:
- *
- *   router.js   chỉ ánh xạ đường dẫn sang stream, không chứa logic
- *   streams/    mỗi tệp lo một nhóm route, nhận phụ thuộc qua tham số
- *
- * Nhờ vậy thêm một nhóm route là thêm một tệp, không sửa vào thân hàm định tuyến.
- */
+/** Mọi stream dùng chung giới hạn ghi, xử lý lỗi và chính sách admin. */
 export function createRouter(streams) {
-  return async function handleRequest(req, res) {
-    setSecurityHeaders(res);
-    setCorsHeaders(res, req);
+  const retryAfter = createWriteLimiter();
 
-    /* Trình duyệt hỏi trước khi gửi POST khác tên miền. */
+  async function dispatch(req, res) {
+    let url;
+    try {
+      url = new URL(req.url || "/", "http://localhost");
+    } catch {
+      throw new RequestError(400, "Địa chỉ không hợp lệ.");
+    }
+    const { pathname } = url;
+    const adminApi = pathname === "/api/admin" || pathname.startsWith("/api/admin/");
+    const adminPage = pathname === "/admin" || pathname.startsWith("/admin/");
+    const read = req.method === "GET" || req.method === "HEAD";
+    if (adminApi || adminPage) {
+      if (!isLocalRequest(req)) throw new RequestError(404, "not found");
+    } else {
+      setCorsHeaders(res, req);
+    }
+
     if (req.method === "OPTIONS") {
       res.writeHead(204);
-      res.end();
-      return;
+      return res.end();
     }
-
-    const url = new URL(req.url || "/", `http://${req.headers.host || "localhost"}`);
-    const pathname = url.pathname;
-
-    /* ── công khai: web học tập và trạng thái ── */
-    if (pathname.startsWith("/api/admin/")) {
-      /* Bảng quản trị chỉ mở từ máy này. Tunnel là địa chỉ công khai, nên một request
-         qua tunnel không được thấy nó. */
-      if (!isLocalRequest(req)) {
-        sendJson(res, 404, { ok: false, error: "not found" }, req);
-        return;
+    if (!read && (adminApi || pathname === "/api/feedback")) {
+      const seconds = retryAfter(req, adminApi);
+      if (seconds) {
+        req.resume();
+        res.setHeader("Retry-After", String(seconds));
+        throw new RequestError(429, "Đã gửi quá nhiều yêu cầu. Vui lòng thử lại sau.");
       }
-      await streams.admin(req, res, pathname, url);
-      return;
     }
 
-    if (pathname === "/api/status" && req.method === "GET") {
-      await streams.status(req, res, pathname, url);
-      return;
+    if (adminApi) return streams.admin(req, res, pathname, url);
+    if (read && adminPage) return streams.adminStatic(req, res, pathname);
+    if (read && pathname === "/healthz") return sendJson(res, 200, { ok: true }, req);
+    if (read && pathname === "/api/status") return streams.status(req, res, pathname, url);
+    if (req.method === "POST" && pathname === "/api/feedback") {
+      return streams.feedback(req, res, pathname, url);
     }
-
-    if (pathname === "/api/feedback" && req.method === "POST") {
-      await streams.feedback(req, res, pathname, url);
-      return;
+    if (["/healthz", "/api/status", "/api/feedback"].includes(pathname)) {
+      res.setHeader("Allow", pathname === "/api/feedback" ? "POST, OPTIONS" : "GET, HEAD, OPTIONS");
+      throw new RequestError(405, "Method not allowed");
     }
+    if (pathname === "/api" || pathname.startsWith("/api/")) throw new RequestError(404, "not found");
+    if (read) return streams.static(req, res, pathname);
+    throw new RequestError(405, "Method not allowed");
+  }
 
-    /* ── bảng quản trị, cũng chỉ từ máy này ── */
-    if (pathname === "/admin" || pathname.startsWith("/admin/")) {
-      if (!isLocalRequest(req)) {
-        sendJson(res, 404, { ok: false, error: "not found" }, req);
-        return;
-      }
-      await streams.adminStatic(req, res, pathname);
-      return;
+  // http.createServer không tự chuyển Promise bị reject thành phản hồi HTTP.
+  return async function handleRequest(req, res) {
+    try {
+      setSecurityHeaders(res);
+      await dispatch(req, res);
+    } catch (err) {
+      if (res.destroyed || res.writableEnded) return;
+      if (res.headersSent) return res.destroy();
+      const expected = err instanceof RequestError;
+      sendJson(res, expected ? err.status : 500, {
+        ok: false, error: expected ? err.message : "Máy chủ không xử lý được yêu cầu.",
+      }, req);
     }
-
-    /* ── web tĩnh ── */
-    if (req.method === "GET") {
-      await streams.static(req, res, pathname);
-      return;
-    }
-
-    sendJson(res, 405, { ok: false, error: "Method not allowed" }, req);
   };
 }

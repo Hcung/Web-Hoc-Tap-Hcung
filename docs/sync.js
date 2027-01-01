@@ -1,145 +1,104 @@
-/*
-  Hcung · Đẩy điểm lên máy chủ
-
-  ## Vì sao có hàng đợi
-
-  Học sinh Việt Nam học trên điện thoại, và wifi phòng học không ổn định. Một lệnh `fetch`
-  gửi thẳng khi vừa làm xong bài sẽ mất im lặng khi mạng chập — điểm đã tính trên máy mà
-  máy chủ không biết, nên bảng xếp hạng thiếu người. Không ai báo lỗi, vì lỗi mạng không
-  phải lỗi người dùng.
-
-  Hàng đợi làm ba việc:
-
-    gộp      nhiều sự kiện trong 3 giây thành một request
-    giữ      sự kiện chưa gửi được vào `localStorage`, sống qua cả lần tải lại trang
-    thử lại  khi tab được focus hoặc mạng có lại
-
-  ## Vì sao `id` ổn định là điều kiện sống còn
-
-  Mỗi sự kiện phải có `id` giống nhau ở mọi lần thử. Máy chủ chống cộng trùng bằng
-  `(username, id)`. Nếu id đổi mỗi lần gửi thì mất mạng rồi thử lại là cộng hai lần — học
-  sinh được điểm vì wifi kém, và bảng xếp hạng thành trò đùa.
-
-  Nên nơi gọi phải sinh id từ **nội dung** (`lesson:<môn>:<chủ đề>`, `paper:<id đề>`), không
-  từ `Date.now()`.
-*/
+/* Điểm chờ gửi theo máy chủ và tài khoản. Chỉ bỏ đúng lô đã được xác nhận.
+   Không tự gán hàng đợi v1 (không ghi chủ sở hữu) cho người đăng nhập kế tiếp. */
 'use strict';
-
 const ServerSync = {
-  KEY: 'hcung_pending_points_v1',
+  KEY: 'hcung_pending_points_v2',
   FLUSH_MS: 3000,
-  MAX_KEEP: 200,
-
-  _q: [],
   _timer: null,
-  _sending: false,
+  // Máy chủ chỉ xử lý 40 sự kiện đầu tiên của một lần gửi.
+  BATCH_SIZE: 40,
+  _inFlight: null,
+  _listening: false,
+  _memory: new Map(),
 
-  queue() {
-    if (this._q.length) return this._q;
+  key() {
+    if (typeof Accounts === 'undefined' || Accounts.offline || !Accounts.token()) return '';
+    const me = Accounts.current();
+    return me?.server ? `${this.KEY}:${Accounts.api}:${me.username}` : '';
+  },
+
+  queue(key = this.key()) {
+    if (!key) return [];
+    if (this._memory.has(key)) return this._memory.get(key);
     try {
-      const raw = JSON.parse(localStorage.getItem(this.KEY) || '[]');
-      this._q = Array.isArray(raw) ? raw : [];
+      const q = JSON.parse(localStorage.getItem(key) || '[]');
+      return Array.isArray(q) ? q.filter(e => e?.id) : [];
+    } catch { return []; }
+  },
+
+  save(key, rows) {
+    try {
+      if (rows.length) localStorage.setItem(key, JSON.stringify(rows));
+      else localStorage.removeItem(key);
+      this._memory.delete(key);
     } catch {
-      this._q = [];
-    }
-    return this._q;
-  },
-
-  save() {
-    try {
-      /* Cắt bớt khi quá dài: một tab mở ba ngày có thể sinh hàng nghìn sự kiện, và
-         `localStorage` đầy thì `Progress.save` cũng chết theo. Giữ phần mới nhất. */
-      if (this._q.length > this.MAX_KEEP) {
-        this._q = this._q.slice(-this.MAX_KEEP);
+      if (!this._memory.has(key) && typeof toast === 'function') {
+        toast('Bộ nhớ đầy. Giữ tab mở để đồng bộ điểm.', 'bad');
       }
-      localStorage.setItem(this.KEY, JSON.stringify(this._q));
-    } catch { /* hết chỗ: mất hàng đợi, không mất điểm đã lưu */ }
+      this._memory.set(key, rows);
+    }
   },
 
-  /**
-   * Xếp một sự kiện vào hàng đợi và hẹn gửi.
-   *
-   * `extra` là số liệu phụ đi kèm lần gửi kế tiếp (`best` của môn). Không phải sự kiện, nên
-   * không có id và không được cộng điểm.
-   */
   push(event, extra) {
-    if (typeof Accounts === 'undefined' || Accounts.offline || !Accounts.token()) {
-      return;                       // chế độ offline: điểm ở lại máy, đúng như trước
+    const key = this.key();
+    if (!key || !event?.id) return;
+    const q = this.queue(key);
+    let row = q.find(e => e.id === String(event.id));
+    if (!row) {
+      row = { id: String(event.id), kind: String(event.kind || 'lesson'),
+        subject: String(event.subject || ''), value: Number(event.value) || 0 };
+      q.push(row);
     }
-    if (!event || !event.id) return;
-
-    const q = this.queue();
-    /* Cùng id đã nằm trong hàng đợi thì bỏ qua: nó sẽ được gửi, không cần hai bản. */
-    if (!q.some((e) => e.id === event.id)) {
-      q.push({
-        id: String(event.id),
-        kind: String(event.kind || 'lesson'),
-        subject: String(event.subject || ''),
-        value: Number(event.value) || 0,
-      });
-      this.save();
-    }
-
-    if (extra && Number.isFinite(Number(extra.best))) {
-      this._best = Math.max(Number(this._best) || 0, Number(extra.best));
-    }
-
+    if (Number.isFinite(extra?.best)) row.best = Math.max(row.best || 0, extra.best);
+    this.save(key, q);
     this.schedule();
   },
 
-  schedule() {
+  schedule(delay = this.FLUSH_MS) {
     if (this._timer) return;
-    this._timer = setTimeout(() => {
-      this._timer = null;
-      this.flush();
-    }, this.FLUSH_MS);
+    this._timer = setTimeout(() => { this._timer = null; this.flush(); }, delay);
   },
 
-  /** Gửi toàn bộ hàng đợi. Thất bại thì giữ nguyên, lần sau thử lại. */
-  async flush() {
-    if (this._sending) return;
-    if (typeof Accounts === 'undefined' || Accounts.offline || !Accounts.token()) return;
+  flush() {
+    if (!this._inFlight) this._inFlight = this._sendBatch().finally(() => { this._inFlight = null; });
+    return this._inFlight;
+  },
 
-    const q = this.queue();
-    if (!q.length) return;
-
-    this._sending = true;
+  async _sendBatch() {
+    const key = this.key();
+    const batch = this.queue(key).slice(0, this.BATCH_SIZE).map(e => ({ ...e }));
+    if (!batch.length) return;
+    let accepted = false;
     try {
-      const st = (typeof Progress !== 'undefined') ? Progress.state('') : null;
-      /* `best` chỉ gửi khi có số thật — nếu không, một lần flush không kèm kết quả đề sẽ
-         đẩy `undefined`/0 và máy chủ có thể ghi đè mốc điểm cao nhất của môn. */
-      const best = Number.isFinite(Number(this._best)) && Number(this._best) > 0 ? this._best : undefined;
-
+      const state = Progress.state('');
+      const best = Math.max(...batch.map(e => e.best || 0));
       const out = await Accounts.pushProgress({
-        events: q.slice(0, 60),
-        lessons: st ? st.lessons : undefined,
-        papers: st ? st.papers : undefined,
-        best,
+        events: batch.map(({ best, ...event }) => event),
+        lessons: state.lessons, papers: state.papers, best: best || undefined,
       });
-
-      if (out) {
-        /* Chỉ xoá những gì đã gửi. Một sự kiện sinh ra trong lúc request đang bay phải
-           sống tiếp — xoá cả mảng là mất điểm của học sinh. */
-        const sent = new Set(q.slice(0, 60).map((e) => e.id));
-        this._q = this.queue().filter((e) => !sent.has(e.id));
-        this.save();
-        if (typeof bumpPoints === 'function') bumpPoints();
-      }
+      if (!out) return;
+      accepted = true;
+      const sent = new Map(batch.map(e => [e.id, e]));
+      const keep = this.queue(key).filter(e => {
+        const old = sent.get(e.id);
+        if (!old) return true;
+        // Bài làm lại có thể đạt điểm cao hơn khi lô trước đang gửi.
+        if ((e.best || 0) > (old.best || 0)) { e.value = 0; return true; }
+        return false;
+      });
+      this.save(key, keep);
+      if (this.key() === key) this.onConfirmed?.();
     } finally {
-      this._sending = false;
+      // Giữ nguyên lô lỗi đến khi có mạng, quay lại tab hoặc người học bấm thử lại.
+      if ((accepted || this.key() !== key) && this.queue().length) this.schedule();
     }
   },
 
-  /** Gọi lúc mở trang: gửi những gì còn sót từ lần trước. */
   resume() {
-    if (typeof Accounts === 'undefined' || Accounts.offline) return;
-    this.queue();
-    if (this._q.length) this.schedule();
-
-    /* Mạng có lại, hoặc người dùng quay lại tab: hai lúc đáng thử nhất. */
+    if (this.queue().length) this.schedule();
+    if (this._listening) return;
+    this._listening = true;
     window.addEventListener('online', () => this.flush());
-    document.addEventListener('visibilitychange', () => {
-      if (!document.hidden) this.flush();
-    });
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) this.flush(); });
   },
 };

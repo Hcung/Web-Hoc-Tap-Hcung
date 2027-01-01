@@ -1,16 +1,9 @@
-import fs from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
-import crypto from "node:crypto";
-import { sendJson } from "../http/bodyParser.js";
+import { createHash } from "node:crypto";
+import { RequestError, sendText } from "../http/bodyParser.js";
+export { createStatsReader } from "../store/studyData.js";
 
-/**
- * Phục vụ tệp tĩnh cho web học tập và bảng quản trị.
- *
- * Hai điểm phải làm đúng:
- *   1  chặn `..` để một URL không đọc được tệp ngoài thư mục
- *   2  đường dẫn không tồn tại thì trả trang chủ, để link chia sẻ vẫn mở được
- */
 const MIME = {
   ".html": "text/html; charset=utf-8",
   ".css": "text/css; charset=utf-8",
@@ -30,165 +23,115 @@ const MIME = {
 };
 
 export function safeJoin(base, urlPath) {
-  const clean = decodeURIComponent(urlPath).replace(/^\/+/, "").replace(/\\/g, "/");
+  let clean;
+  try {
+    clean = decodeURIComponent(urlPath).replace(/\\/g, "/").replace(/^\/+/, "");
+  } catch {
+    return null;
+  }
+  if (clean.includes("\0")) return null;
   const full = path.join(base, clean);
   const rel = path.relative(base, full);
   if (rel.startsWith("..") || path.isAbsolute(rel)) return null;
   return full;
 }
 
+// Tệp đề lớn không cần đọc và băm lại khi trình duyệt kiểm tra bản cache chưa đổi.
+const tags = new Map();
+
 export async function serveFile(res, file) {
   try {
     const stat = await fsp.stat(file);
     if (stat.isDirectory()) return serveFile(res, path.join(file, "index.html"));
-    const ext = path.extname(file).toLowerCase();
-    const buf = await fsp.readFile(file);
-
-    /*
-     * `ETag` băm **nội dung**, không băm thời gian sửa.
-     *
-     * `no-cache` một mình đã đủ để trình duyệt hỏi lại mỗi lần, nhưng khi đó mỗi lần tải
-     * trang là một lần truyền toàn bộ `app.js` (57 KB) và `styles.css` (25 KB) qua mạng.
-     * Có ETag thì lần thứ hai nhận 304 với thân rỗng — nhanh như cache, đúng như không cache.
-     *
-     * Băm nội dung chứ không băm mtime: một số công cụ deploy giữ nguyên mtime khi thay
-     * nội dung, và ngược lại chạm vào tệp làm mtime đổi dù nội dung y nguyên.
-     */
-    const etag = '"' + crypto.createHash("sha1").update(buf).digest("hex").slice(0, 20) + '"';
+    if (!stat.isFile()) return false;
+    const stamp = `${stat.ino}:${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}`;
+    const previous = tags.get(file);
+    const validators = (res.req?.headers["if-none-match"] || "").split(",").map((s) => s.trim().replace(/^W\//, ""));
+    const matches = (tag) => validators.includes(tag) || validators.includes("*");
     const headers = {
-      "Content-Type": MIME[ext] || "application/octet-stream",
+      "Content-Type": MIME[path.extname(file).toLowerCase()] || "application/octet-stream",
       "Cache-Control": "no-cache, must-revalidate",
-      "ETag": etag,
     };
-
-    const inm = res.req?.headers?.["if-none-match"];
-    if (inm && inm.split(",").map((s) => s.trim()).includes(etag)) {
+    let buf;
+    if (previous?.stamp === stamp && matches(previous.tag)) {
+      headers.ETag = previous.tag;
+    } else {
+      buf = await fsp.readFile(file);
+      headers.ETag = '"' + createHash("sha256").update(buf).digest("hex").slice(0, 24) + '"';
+      if (tags.size >= 256) tags.delete(tags.keys().next().value);
+      tags.set(file, { stamp, tag: headers.ETag });
+    }
+    if (matches(headers.ETag)) {
       res.writeHead(304, headers);
       res.end();
-      return true;
+    } else {
+      headers["Content-Length"] = buf.length;
+      res.writeHead(200, headers);
+      res.end(res.req?.method === "HEAD" ? undefined : buf);
     }
-
-    headers["Content-Length"] = buf.length;
-    res.writeHead(200, headers);
-    res.end(buf);
     return true;
-  } catch {
-    return false;
+  } catch (err) {
+    if (err.code === "ENOENT" || err.code === "ENOTDIR") return false;
+    throw err;
   }
 }
 
-/** Web học tập, phục vụ từ `docs/`. */
+/** Link chia sẻ vẫn về trang chủ, nhưng thiếu JS/CSS phải trả 404 thay vì HTML. */
 export function createStaticStream({ docsDir }) {
   return async function handleStatic(req, res, pathname) {
-    /* Thư mục không có `/` cuối phải chuyển hướng trước khi phục vụ.
-
-       `index.html` nạp `<script src="app.js">` — đường dẫn tương đối. Trình duyệt phân giải
-       nó theo URL đang mở, nên `/admin` + `app.js` thành `/app.js`: tệp của trang khác, không
-       phải của trang này. Kết quả là một trang trắng trong khi HTTP vẫn 200 và HTML vẫn đủ
-       thẻ — lỗi không bài kiểm tra tĩnh nào bắt được. */
-    if (!pathname.endsWith("/") && !pathname.includes(".") && pathname !== "/") {
-      const target = safeJoin(docsDir, pathname);
-      try {
-        const s = await fsp.stat(target);
-        if (s.isDirectory()) {
-          res.writeHead(301, { Location: pathname + "/" });
-          res.end();
-          return;
-        }
-      } catch {
-        /* không phải thư mục: để đường dưới xử lý */
+    const file = safeJoin(docsDir, pathname);
+    if (!file) throw new RequestError(400, "Đường dẫn không hợp lệ.");
+    if (!pathname.endsWith("/") && !path.extname(file)) {
+      const stat = await fsp.stat(file).catch(() => null);
+      if (stat?.isDirectory()) {
+        res.writeHead(301, { Location: pathname + "/" });
+        return res.end();
       }
     }
-
-    const rel = pathname === "/" ? "index.html" : pathname;
-    const file = safeJoin(docsDir, rel);
-    if (file && (await serveFile(res, file))) return;
-    await serveFile(res, path.join(docsDir, "index.html"));
+    if (await serveFile(res, file)) return;
+    if (!path.extname(file) && pathname !== "/" && await serveFile(res, path.join(docsDir, "index.html"))) return;
+    sendText(res, 404, "Không thấy tệp.");
   };
 }
 
-/** Bảng quản trị, phục vụ từ `admin/`. */
 export function createAdminStaticStream({ adminDir }) {
   return async function handleAdminStatic(req, res, pathname) {
-    /* `/admin` -> `/admin/`. Cùng lý do với `createStaticStream`: `admin/index.html` nạp
-       `<script src="app.js">` tương đối, nên thiếu `/` cuối là trình duyệt tải `/app.js`
-       của trang khác và bảng quản trị thành màn hình trắng. */
+    // /admin/ để trình duyệt phân giải đúng các đường dẫn tương đối trong index.html.
     if (pathname === "/admin") {
       res.writeHead(301, { Location: "/admin/" });
-      res.end();
-      return;
+      return res.end();
     }
-
-    const rel = pathname.replace(/^\/admin\/?/, "") || "index.html";
-    const file = safeJoin(adminDir, rel);
-    if (file && (await serveFile(res, file))) return;
-    sendJson(res, 404, { ok: false, error: "không thấy trang quản trị" }, req);
+    const file = safeJoin(adminDir, pathname.slice("/admin/".length) || "index.html");
+    if (!file) throw new RequestError(400, "Đường dẫn không hợp lệ.");
+    if (!await serveFile(res, file)) throw new RequestError(404, "Không thấy trang quản trị.");
   };
 }
 
-/**
- * Số liệu cho tab Tổng quan.
- *
- * Đọc các tệp `.js` đã sinh trong `docs/data/`, vì đó đúng là thứ trình duyệt tải về. Đếm
- * từ JSON nguồn sẽ có lúc lệch với thứ học sinh thật sự nhận.
- */
-export function createStatsReader({ docsDir }) {
-  const DATA = path.join(docsDir, "data");
-
-  function readVar(file, varname) {
-    try {
-      const raw = fs.readFileSync(path.join(DATA, file), "utf8");
-      const i = raw.indexOf("window." + varname + " =");
-      if (i < 0) return null;
-      const body = raw.slice(raw.indexOf("=", i) + 1).trim().replace(/;\s*$/, "");
-      return JSON.parse(body);
-    } catch {
-      return null;
+/** Chỉ kiểm tra tài nguyên cục bộ, không tải CDN hay thực thi mã của trang. */
+export async function checkUiFiles({ docsDir, adminDir }) {
+  const problems = [];
+  let checked = 0;
+  for (const [label, dir] of [["docs", docsDir], ["admin", adminDir]]) {
+    const html = await fsp.readFile(path.join(dir, "index.html"), "utf8").catch(() => "");
+    if (!html.trim()) {
+      problems.push(`${label}/index.html thiếu hoặc rỗng`);
+      continue;
+    }
+    const refs = html.replace(/<!--[\s\S]*?-->/g, "").matchAll(/<(?:script|link)\b[^>]*?\s(?:src|href)\s*=\s*["']([^"']+)["']/gi);
+    const paths = new Set();
+    for (const [, ref] of refs) {
+      const src = ref.split(/[?#]/)[0];
+      if (!/^(?:[a-z]+:|\/\/)/i.test(src) && /\.(?:m?js|css)$/i.test(src)) paths.add(src);
+    }
+    if (!paths.size) problems.push(`${label}/index.html không khai báo JS/CSS cục bộ`);
+    for (const src of paths) {
+      checked++;
+      const file = safeJoin(dir, src);
+      const stat = file && await fsp.stat(file).catch(() => null);
+      if (!stat?.isFile() || !stat.size) problems.push(`${label}/${src} thiếu hoặc rỗng`);
     }
   }
-
-  return async function stats() {
-    const bank = readVar("bank.js", "BANK") || [];
-    const examIndex = readVar("exam-index.js", "EXAM_INDEX") || [];
-    const vocab = readVar("vocab.js", "VOCAB") || [];
-    const gram = readVar("grammar.js", "GRAMMAR") || [];
-
-    let examQuestions = 0;
-    for (const p of examIndex) examQuestions += Number(p.count) || 0;
-    const basic = examIndex.filter((p) => p.tier === "basic").length;
-    const advanced = examIndex.filter((p) => p.tier === "advanced").length;
-
-    const files = [];
-    let total = 0;
-    for (const dir of [DATA, docsDir]) {
-      let names = [];
-      try {
-        names = await fsp.readdir(dir);
-      } catch {
-        /* thiếu thư mục */
-      }
-      for (const name of names) {
-        if (!/\.(js|css|html)$/.test(name)) continue;
-        try {
-          const s = await fsp.stat(path.join(dir, name));
-          total += s.size;
-          files.push({ name: path.basename(dir) + "/" + name, kb: Math.round(s.size / 1024), ok: true });
-        } catch {
-          /* bỏ qua */
-        }
-      }
-    }
-
-    return {
-      bank: bank.length,
-      papers: examIndex.length,
-      examQuestions,
-      vocab: vocab.length,
-      grammar: gram.length,
-      basic,
-      advanced,
-      sizeMB: (total / 1024 / 1024).toFixed(1),
-      files: files.sort((a, b) => a.name.localeCompare(b.name)),
-    };
-  };
+  const output = `Kiểm tra tệp tĩnh: ${checked} liên kết JS/CSS cục bộ.\n` +
+    (problems.length ? "- " + problems.join("\n- ") : "OK");
+  return { ok: !problems.length, problems, output };
 }

@@ -2,6 +2,7 @@
 #  Hcung · Web Học Tập — chạy trên máy này
 #
 #    .\run.ps1            mở web + bảng quản trị
+#    .\run.ps1 build      dong goi web vao dist/site
 #    .\run.ps1 push       đẩy web lên GitHub
 #    .\run.ps1 export     xuất lại dữ liệu từ nguồn
 #    .\run.ps1 check      kiểm tra dữ liệu + chạy test
@@ -25,37 +26,10 @@ $todo = if ($args.Count -gt 0) { $args[0].ToLower() } else { 'serve' }
 
 switch ($todo) {
 
-    'export' {
-        Need 'python' 'Cai Python tai https://python.org'
-        Write-Host 'Dang xuat lai du lieu...' -ForegroundColor Cyan
-        python '..\study-and-docs\export_data_js.py'
-        Write-Host ''
-        Write-Host 'Xong. Kiem tra docs\data\' -ForegroundColor Green
-        break
-    }
-
-    'check' {
+    { $_ -in @('export', 'check', 'build') } {
         Need 'node' 'Cai Node 22 tro len tai https://nodejs.org'
-        Write-Host 'Kiem tra cu phap cac tep js...' -ForegroundColor Cyan
-        $files = @('server.js', 'admin\admin.js', 'docs\app.js', 'docs\core.js',
-                   'docs\data.js', 'docs\status.js', 'docs\feedback.js')
-        foreach ($f in $files) {
-            node --check $f
-            if ($LASTEXITCODE -ne 0) {
-                Write-Host "[loi] $f sai cu phap" -ForegroundColor Red
-                exit 1
-            }
-            Write-Host "  ok  $f"
-        }
-        Write-Host 'Tat ca tep js hop le.' -ForegroundColor Green
-
-        if (Get-Command python -ErrorAction SilentlyContinue) {
-            Write-Host ''
-            Write-Host 'Chay bo test cham diem...' -ForegroundColor Cyan
-            python '..\study-and-docs\tests\test_core.py'
-            python '..\study-and-docs\tests\test_shuffle.py'
-        }
-        break
+        npm.cmd run $todo
+        exit $LASTEXITCODE
     }
 
     'push' {

@@ -47,7 +47,7 @@ const PaperA4 = (() => {
     let cur = { part: '', items: [] };
 
     qs.forEach((q) => {
-      const part = q.part || (q.type === 'true_false' ? 'II' : q.type === 'short' ? 'III' : 'I');
+      const part = q.part || (q.type === 'true_false' ? 'II' : ['short', 'short_answer'].includes(q.type) ? 'III' : 'I');
       if (part !== cur.part && cur.items.length) { groups.push(cur); cur = { part, items: [] }; }
       cur.part = part;
       cur.items.push(q);
@@ -66,12 +66,12 @@ const PaperA4 = (() => {
         /* Phần mới mà trang hiện tại gần đầy thì sang trang — tiêu đề phần nằm sát đáy
            trang trông như lỗi in. */
         if (first && room < PAGE_BREAK_MIN_ROOM && pages[pages.length - 1].length) newPage();
-        const slice = rest.slice(0, Math.max(1, Math.min(room, rest.length)));
         if (first) {
           pages[pages.length - 1].push({ kind: 'heading', part: g.part });
           take(1);
           first = false;
         }
+        const slice = rest.slice(0, Math.min(room, rest.length));
         const kind = g.part === 'II' ? 'tf' : g.part === 'III' ? 'short' : 'mc';
         pages[pages.length - 1].push({ kind, part: g.part, items: slice });
         take(slice.length);
@@ -103,11 +103,12 @@ const PaperA4 = (() => {
   function mcBlock(items, startNo) {
     return items.map((q, i) => {
       const n = startNo + i;
-      const opts = Array.isArray(q.options) ? q.options : [];
-      const optHtml = opts.map((o, k) => {
-        const letter = 'ABCD'[k] || String(k + 1);
+      const opts = q.options || {};
+      const optHtml = Object.keys(opts).sort().map((key, k) => {
+        const o = opts[key];
+        const letter = Array.isArray(opts) ? 'ABCDE'[k] || String(k + 1) : key;
         const text = typeof o === 'string' ? o : (o && o.text) || '';
-        return `<li><span class="a4-opt-key">${letter}.</span>${esc(text)}</li>`;
+        return `<li><span class="a4-opt-key">${esc(letter)}.</span>${esc(text)}</li>`;
       }).join('');
       return `<div class="a4-q">
         <div class="a4-q-stem"><span class="a4-q-no">Câu ${n}.</span> ${renderStem(q)}</div>
@@ -119,9 +120,9 @@ const PaperA4 = (() => {
   function tfBlock(items, startNo) {
     return items.map((q, i) => {
       const n = startNo + i;
-      const rows = (q.items || []).map((it, k) => `
+      const rows = (q.statements || q.items || []).map((it, k) => `
         <tr>
-          <td class="a4-tf-k">${'abcd'[k] || k + 1})</td>
+          <td class="a4-tf-k">${esc(it.key || 'abcd'[k] || k + 1)})</td>
           <td class="a4-tf-t">${esc(it.text || it)}</td>
           <td class="a4-tf-c"></td>
           <td class="a4-tf-c"></td>

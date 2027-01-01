@@ -11,8 +11,8 @@
     window.EXAM_INDEX     376 đề, chỉ metadata (nạp sẵn)
     window.EXAM_PART      câu hỏi của một môn, nạp khi cần
 
-  EXAM_PART bị ghi đè mỗi lần nạp một môn mới, nên chỉ giữ một môn trong RAM. Môn Hoá
-  nặng 4,1 MB; giữ cả bốn môn là 7 MB vô ích nếu người học chỉ làm một môn.
+  EXAM_PART chỉ là chỗ giao dữ liệu của thẻ script. Giữ tham chiếu riêng cho từng môn
+  đã mở: script tiếp theo sẽ thay EXAM_PART, không thay nội dung của mảng cũ.
 */
 'use strict';
 
@@ -22,25 +22,41 @@ const Data = {
   grammar: () => window.GRAMMAR || [],
   index: () => window.EXAM_INDEX || [],
   loaded: Object.create(null),
+  loading: Object.create(null),
 
   /**
    * Nạp câu hỏi của một môn. Gọi lại nhiều lần chỉ tải một lần.
    * Trả về mảng paper đầy đủ, hoặc [] nếu môn đó không có đề.
    */
   async loadPapers(subject) {
-    if (this.loaded[subject]) return window.EXAM_PART || [];
-    const valid = { hoa: 1, sinh: 1, toan: 1, vatly: 1 };
-    if (!valid[subject]) return [];
+    if (!['hoa', 'sinh', 'toan', 'vatly'].includes(subject)) return [];
+    if (this.loaded[subject]) return this.loaded[subject];
+    if (this.loading[subject]) return this.loading[subject];
 
-    await new Promise((resolve, reject) => {
-      const s = document.createElement('script');
-      s.src = 'data/exam-' + subject + '.js';
-      s.onload = resolve;
-      s.onerror = () => reject(new Error('không tải được đề môn ' + subject));
-      document.head.appendChild(s);
-    });
-    this.loaded[subject] = true;
-    return window.EXAM_PART || [];
+    this.loading[subject] = new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+      script.src = 'data/exam-' + subject + '.js';
+      const fail = () => reject(new Error('Không tải được đề môn ' + subject + '. Hãy thử lại.'));
+      const timer = setTimeout(() => {
+        script.onload = script.onerror = null;
+        script.remove();
+        fail();
+      }, 12000);
+      script.onerror = () => { clearTimeout(timer); fail(); };
+      script.onload = () => {
+        clearTimeout(timer);
+        // Chụp ngay trong onload, trước khi script của môn khác thay EXAM_PART.
+        const papers = window.EXAM_PART;
+        if (!Array.isArray(papers) || !papers.length || papers.some((p) => p?.subject !== subject)) {
+          fail();
+          return;
+        }
+        this.loaded[subject] = papers;
+        resolve(papers);
+      };
+      document.head.appendChild(script);
+    }).finally(() => { delete this.loading[subject]; });
+    return this.loading[subject];
   },
 
   /** Câu hỏi theo id, tra trong ngân hàng luyện tập. */
@@ -52,7 +68,7 @@ const Data = {
   paper(id) {
     const meta = this.index().find((p) => p.id === id);
     if (!meta) return null;
-    const full = (window.EXAM_PART || []).find((p) => p.id === id);
+    const full = (this.loaded[meta.subject] || []).find((p) => p.id === id);
     return full || null;
   },
 

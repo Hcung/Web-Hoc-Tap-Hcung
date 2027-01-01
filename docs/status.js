@@ -15,24 +15,24 @@
 
 const Status = {
   /** Địa chỉ máy chủ quản trị. Để trống thì bỏ qua hoàn toàn. */
-  api: (typeof window !== 'undefined' && window.HCUNG_ADMIN) ? window.HCUNG_ADMIN : '',
+  api: globalThis.window?.HCUNG_ADMIN || (/^(localhost|127\.0\.0\.1|\[::1\])$/.test(globalThis.location?.hostname)
+    ? location.origin : ''),
 
   async load() {
     if (!this.api) return null;
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 2500);
     try {
-      const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), 2500);
       const res = await fetch(this.api.replace(/\/$/, '') + '/api/status', {
         signal: ctrl.signal,
         cache: 'no-store',
       });
-      clearTimeout(timer);
       if (!res.ok) return null;
       return await res.json();
     } catch {
       /* máy chủ tắt, hoặc chưa cấu hình: web vẫn phải chạy */
       return null;
-    }
+    } finally { clearTimeout(timer); }
   },
 
   /** Dải thông báo. Trả về phần tử, hoặc null nếu không có gì để nói. */

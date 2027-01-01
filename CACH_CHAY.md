@@ -1,231 +1,62 @@
-# Chạy web ở nhà, đăng trang lên GitHub
+# Vận hành Hcung
 
-Mô hình gồm hai phần tách rời:
+## Chạy tại máy
 
-```
-GitHub Pages                     Máy ở nhà
-─────────────                    ──────────
-docs/index.html                  server.js
-docs/app.js       ← độc lập →    admin/
-docs/data/*.js                   admin-data/feedback/
-```
+Cần Node.js 22+. Từ thư mục `exam-server`:
 
-GitHub Pages phục vụ tệp tĩnh. Nó không chạy được chương trình, nhưng web học tập cũng
-không cần: mọi câu hỏi nằm trong `docs/data/*.js`, việc chấm điểm chạy trong trình duyệt,
-điểm lưu trong `localStorage`.
-
-Máy ở nhà chỉ làm bốn việc mà trình duyệt không làm được: nhận góp ý, bật bảo trì, xuất dữ
-liệu, chạy kiểm tra.
-
-**Hệ quả quan trọng:** tắt máy ở nhà thì học sinh **không** bị ảnh hưởng.
-
----
-
-## 0. Gõ lệnh trong PowerShell
-
-PowerShell không chạy tệp ở thư mục hiện tại nếu thiếu `.\`. Đó là lý do `run.bat` báo
-"not recognized".
-
-```
-.\run.bat          hoặc   .\run.ps1
-.\run.bat push     hoặc   .\run.ps1 push
-.\run.bat export   hoặc   .\run.ps1 export
-.\run.bat check    hoặc   .\run.ps1 check
+```powershell
+npm.cmd run check
+npm.cmd run build
+npm.cmd start
 ```
 
-Hoặc nhấp đúp `run.bat` trong Explorer — cách này luôn chạy được.
+- Học sinh: http://127.0.0.1:8787/
+- Quản trị: http://127.0.0.1:8787/admin/
+- Kiểm tra tiến trình: `GET /healthz` hoặc `HEAD /healthz`.
 
-Nếu Windows chặn script `.ps1`:
+Mặc định lắng nghe `127.0.0.1:8787`; có thể cấu hình `HOST` và `PORT`. Không cần database hay tài khoản dịch vụ để chạy máy chủ tĩnh. Các thao tác mở thư mục trong quản trị cần Windows.
 
-```
-powershell -ExecutionPolicy Bypass -File .\run.ps1
-```
+## Ba nguồn dữ liệu
 
-Cần **Node 22 trở lên**. Không cần `npm install`, không cần Rust, không cần database.
+| Nguồn | Nội dung |
+|---|---|
+| `docs/` | Giao diện, dữ liệu học đã biên tập và hình. `npm run build` đóng gói vào `dist/site/`. |
+| Máy giáo viên | Thông báo, bảo trì, API nhận góp ý tại máy, kiểm dữ liệu, xuất bản xem trước. |
+| `window.HCUNG_API` | Máy chủ tài khoản. Thực hiện đăng ký, duyệt, đăng nhập, đổi mật khẩu, cộng điểm, bảng xếp hạng và nhận góp ý khi được cấu hình. |
 
----
+Đặt địa chỉ máy chủ tài khoản tại `docs/config.js`. Biến môi trường `HCUNG_API` chỉ ghi đè địa chỉ cho phần quản trị Node, không tự sửa cấu hình công khai. Khi dịch vụ tài khoản không trả lời, màn đăng nhập thông báo **chế độ trên máy**. Có thể bấm **Thử lại** khi dịch vụ sẵn sàng. Tài khoản và điểm tạo tại máy không tự chuyển thành tài khoản lớp.
 
-## 1. Chạy trên máy
+Tài khoản trực tuyến sử dụng các đường `/api/quiz/auth/` gồm `classes`, `register`, `login`, `session`, `logout`, `password`, `progress`, `board`, `classes-board` và `library`. Phiên trực tuyến lưu theo tab, thời gian không hoạt động 5 phút; đang làm đề thì ứng dụng gia hạn phiên. Cài đặt cá nhân, lịch sử chi tiết, sổ câu sai và bản nháp trên thiết bị không nằm trong phản hồi của máy chủ. Xoá dữ liệu trình duyệt sẽ xoá những nội dung cục bộ này.
 
-```
-.\run.bat
-```
+### Địa chỉ máy giáo viên
 
-Mở http://localhost:8787 để xem web, http://localhost:8787/admin để quản lý.
+Khi chạy bằng máy chủ ở localhost, ứng dụng đọc `/api/status` tại máy nếu `window.HCUNG_ADMIN` để trống. Bản GitHub Pages chỉ đọc trạng thái khi chỉ định `HCUNG_ADMIN`. Địa chỉ này **không** nhận mật khẩu tài khoản.
 
----
+Nếu cần phục vụ thông báo qua tunnel, chạy riêng:
 
-## 2. Đưa web lên GitHub
-
-### Lần đầu
-
-Trên GitHub: **Settings → Pages → Source: Deploy from a branch → Branch `main`, folder
-`/docs` → Save**. Sau khoảng một phút:
-
-```
-https://hcung.github.io/Web-Hoc-Tap-Hcung/
-```
-
-### Các lần sau
-
-```
-.\run.bat push
-```
-
-Chỉ `docs/` được đẩy. `admin/`, `server.js`, `admin-data/` nằm lại trên máy.
-
----
-
-## 3. Tunnel — để bản công khai hiện thông báo và nhận góp ý
-
-Mặc định bản trên GitHub chạy hoàn toàn tĩnh. Muốn nó hiện thông báo, hiện màn hình bảo
-trì, hoặc nhận góp ý của học sinh, phải cho nó biết máy ở nhà đang ở đâu.
-
-### Bật tunnel
-
-Mở một cửa sổ PowerShell **riêng** (để nó chạy nền):
-
-```
+```powershell
 cloudflared tunnel --url http://localhost:8787
 ```
 
-Nó in ra một địa chỉ:
+Nhập URL HTTPS được cấp trong **Quản trị → Nội dung**. Lưu địa chỉ sẽ cập nhật `docs/config.js` nhưng không tự xuất bản. Giữ mặc định chỉ quản trị trên máy này. Không bật `EXAM_ADMIN_PUBLIC` trên máy có tunnel công khai. Cấu hình thêm origin hợp lệ bằng `EXAM_ALLOW_ORIGINS` nếu dùng tên miền khác.
 
-```
-https://frame-attend-fell-medical.trycloudflare.com
-```
+### Góp ý
 
-### Dán địa chỉ vào admin
+Ứng dụng ưu tiên gửi tới `HCUNG_API`, kế đến là `HCUNG_ADMIN` nếu không có `HCUNG_API`, cuối cùng mới dùng máy chủ localhost khi cả hai trống. Bảng quản trị tại máy chỉ đọc góp ý gửi tới chính máy này. Mỗi lượt tối đa 5 ảnh, PDF hoặc TXT với tổng 4 MB. Nếu dịch vụ tạm thời không nhận, ứng dụng cố lưu và cho gửi lại; khi không lưu được, giữ nội dung để sao chép.
 
-Mở http://localhost:8787/admin → tab **Nội dung** → ô **Địa chỉ tunnel** → dán → **Lưu**.
+### Kho ôn theo đợt
 
-Bấm Lưu là ghi thẳng vào `docs/config.js`. Rồi:
+Trang `/admin/` của máy giáo viên là bảng cục bộ; nhập học liệu dùng [bảng quản trị tài khoản → Học liệu](https://sh12-license-server.onrender.com/admin/#library). Chọn kỳ, môn, tệp JSON/JS dữ liệu môn hoặc PDF → **Kiểm tra tệp → Lưu nháp → Phát hành**. Tệp chỉ xuất hiện trong mục Ôn theo đợt khi đã phát hành. Không cần đóng gói lại web tĩnh sau mỗi lần thêm bộ ôn.
 
-```
-.\run.bat push
-```
+Nếu máy chủ lớp dùng ổ tạm, hãy gắn ổ bền và trỏ `HCUNG_LIBRARY_DB` tới tệp SQLite trên ổ đó trước khi nhập tài liệu chính thức. Sao lưu từng bộ qua **Tải về**. [Cấu trúc tệp và cách lưu bền](https://github.com/Hcung/sh12-license-server/blob/main/docs/HOC_LIEU.md).
 
-Sau khoảng một phút, trang trên GitHub bắt đầu hiện thông báo và nhận góp ý.
+### Quản trị và dữ liệu
 
-> Địa chỉ tunnel **đổi mỗi lần khởi động lại** `cloudflared`. Đó là bản chất của quick
-> tunnel miễn phí, không phải lỗi. Mỗi lần đổi thì vào admin dán lại và push.
+- Tổng quan và Công cụ: thống kê, kiểm tra tính nhất quán dữ liệu và liên kết JS/CSS nội bộ. Kiểm tra liên kết không thay cho kiểm thử trình duyệt.
+- Lớp: xem dữ liệu qua dịch vụ tài khoản; tạo, xoá lớp và duyệt học sinh tại bảng quản trị dịch vụ đó.
+- Dữ liệu: xuất thử bốn bộ JSON bằng `npm.cmd run export` hoặc nút trong quản trị. Kết quả ở `dist/from-source/data/` không được đưa vào `dist/site/`.
+- Sao lưu tệp `admin-state.json`, thư mục `admin-data/feedback/`, `data/` và bản biên tập `docs/data/`. Phần phục vụ cục bộ thiết kế cho một tiến trình, không chia sẻ bộ đếm giới hạn giữa các máy.
 
-### Muốn địa chỉ cố định
+## Phát hành
 
-Tạo named tunnel trong tài khoản Cloudflare, gán một tên miền con. Khi đó địa chỉ không
-đổi và không phải dán lại.
-
----
-
-## 4. Ba trạng thái của web công khai
-
-| Tình huống | Học sinh thấy |
-|---|---|
-| Không có tunnel, hoặc tunnel tắt | web đầy đủ — học, làm đề, có điểm, có bảng vinh danh |
-| Có tunnel | thêm dải thông báo và nhận được góp ý |
-| Bảo trì bật trong admin | màn hình bảo trì với đúng nội dung mình viết |
-
-Khác biệt cần nhớ: **bảo trì là do mình chủ động bật**. Tắt máy hay tắt tunnel không làm
-web hỏng — chỉ mất phần thông báo và góp ý.
-
----
-
-## 5. An toàn khi mở tunnel
-
-Tunnel là một địa chỉ **công khai**. Ai biết địa chỉ đều vào được. Server được cấu hình cho
-đúng tình huống đó:
-
-| Đường dẫn | Qua tunnel | Từ máy này |
-|---|---|---|
-| `/` — web học tập | ✅ mở | ✅ |
-| `/api/status` — thông báo, bảo trì | ✅ mở | ✅ |
-| `/api/feedback` — nhận góp ý | ✅ mở | ✅ |
-| `/admin` — bảng quản trị | ❌ **404** | ✅ |
-| `/api/admin/*` — đọc góp ý, đổi cấu hình | ❌ **404** | ✅ |
-
-Bảng quản trị nhận diện bằng header `Host`. cloudflared đổi `Host` thành tên miền tunnel,
-nên một request đi qua tunnel không thể giả làm `localhost`. Đã kiểm bằng 25 ca test.
-
-Chỉ khi thật cần mở admin qua tunnel (ví dụ quản lý từ máy khác trong nhà), đặt biến môi
-trường:
-
-```
-set EXAM_ADMIN_PUBLIC=1
-node server.js
-```
-
-Khi bật, dòng khởi động hiện cảnh báo đỏ. **Đừng bật khi tunnel đang công khai.**
-
-### CORS
-
-Trang ở `hcung.github.io` gọi API ở `*.trycloudflare.com`. Hai tên miền khác nhau nên
-trình duyệt chặn mặc định. Server trả lời CORS cho đúng origin của web, và không cấp quyền
-cho origin lạ. Nếu đổi tên miền web, thêm vào:
-
-```
-set EXAM_ALLOW_ORIGINS=https://ten-mien-moi.example
-```
-
----
-
-## 6. Góp ý của học sinh
-
-Học sinh gửi từ tab **Góp ý**. Hai đường:
-
-| Tình huống | Chuyện gì xảy ra |
-|---|---|
-| Tunnel đang bật | gửi thẳng, lưu vào `admin-data/feedback/` |
-| Tunnel tắt, hoặc chưa đặt địa chỉ | lưu vào máy học sinh; em ấy bấm "Sao chép nội dung" và gửi qua Zalo |
-
-Không có bước nào giả vờ đã gửi. Màn hình nói rõ là chưa tới được.
-
-Đọc góp ý: admin → tab **Góp ý**. Ảnh hiện thẳng, bấm vào mở bản đầy đủ.
-
-Mỗi báo cáo gồm một tệp `.json` và các ảnh cùng tiền tố. Chép cả cặp ra ngoài là gửi được
-cho người khác, không cần mở gì.
-
----
-
-## 7. Cập nhật giao diện
-
-1. Sửa tệp trong `docs/`
-2. `.\run.bat` để xem thử
-3. `.\run.bat push` để đẩy lên GitHub
-
-Không có bước build.
-
----
-
-## 8. Cập nhật dữ liệu
-
-Sửa `data/*.json`, rồi:
-
-```
-.\run.bat export
-```
-
-Sinh lại `docs/data/*.js`. Sau đó `.\run.bat push`. Hoặc bấm **Xuất lại** trong admin → tab
-**Dữ liệu**.
-
----
-
-## 9. Sao lưu
-
-| Đường dẫn | Chứa gì |
-|---|---|
-| `admin-data/feedback/` | góp ý của học sinh |
-| `admin-state.json` | thông báo và trạng thái bảo trì |
-| `data/*.json` | nguồn câu hỏi, đề, từ vựng |
-
-Điểm của học sinh **không** nằm trên máy này — nó ở `localStorage` trên máy từng em. Đó là
-cái giá của việc không có tài khoản: không thu thập dữ liệu, nhưng cũng không sao lưu hộ
-được. Xoá dữ liệu trình duyệt là mất điểm.
-
----
-
-## 10. Chuyển sang máy khác
-
-Chép nguyên thư mục `exam-server/`, gồm `server.js`, `docs/`, `admin/`, `data/`. Chạy
-`.\run.bat`. Không cần cài lại gì.
-
-`secrets.txt` chứa khoá Gemini — không đưa lên GitHub, nó đã nằm trong `.gitignore`.
+Với GitHub Pages có thể phục vụ trực tiếp `docs/` trên nhánh đã chọn. Nếu thay đổi giao diện, ghi nhận các tệp mới trong `docs/` cùng lúc, kiểm tra bản build trước khi phát hành. Đối với hosting tĩnh khác, xuất bản **nội dung của `dist/site/`**, không phải toàn bộ thư mục `dist/` hoặc dự án. Không đưa cấu hình riêng, dữ liệu quản trị hay tệp khóa vào thư mục công khai.

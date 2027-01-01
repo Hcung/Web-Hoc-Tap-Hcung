@@ -12,10 +12,11 @@
   }
 </script>
 <meta name="color-scheme" content="dark">
-<meta name="theme-color" content="#0a0e1a">
+<meta name="theme-color" content="#0b1525">
 <title>Hcung · Web Học Tập</title>
-<meta name="description" content="Ôn thi tốt nghiệp THPT: bài giảng theo chương, đề cơ bản và nâng cao, đề tạo ngẫu nhiên, 1.969 từ vựng, 806 câu ngữ pháp.">
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><text y='26' font-size='26'>&#128218;</text></svg>">
+<meta name="description" content="Ôn thi tốt nghiệp THPT: bài giảng theo chương, đề cơ bản và nâng cao, đề tạo ngẫu nhiên, luyện từ vựng và ngữ pháp tiếng Anh.">
+<link rel="icon" href="assets/book.svg" type="image/svg+xml">
+<link rel="preload" as="image" href="assets/study.svg">
 
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -23,19 +24,19 @@
 
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" crossorigin="anonymous">
 <link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="study.css">
+<link rel="stylesheet" href="people.css">
+<link rel="stylesheet" href="practice.css">
+<link rel="stylesheet" href="revision.css">
 </head>
-<body>
-
-<div class="aurora" aria-hidden="true"><i></i><i></i><i></i></div>
+<body class="gated">
+<noscript>Hãy bật JavaScript để đăng nhập và làm bài.</noscript>
 
 <header class="topbar">
   <div class="wrap topbar-inner">
     <a class="brand" href="#" data-go="home">
       <span class="brand-mark" aria-hidden="true">
-        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/>
-          <path d="M4 20.5A2.5 2.5 0 0 1 6.5 18H20"/>
-        </svg>
+        <img src="assets/book.svg" width="36" height="36" alt="">
       </span>
       <span class="brand-txt"><b>Hcung</b><i>Web Học Tập</i></span>
     </a>
@@ -90,7 +91,8 @@
         `#avatar-initial` và `#avatar-btn` giữ nguyên id để `app.js` cũ vẫn chạy — chỉ đổi
         hình thức bên trong.
       -->
-      <button class="who" id="avatar-btn" aria-label="Tài khoản">
+      <button class="who" id="avatar-btn" aria-label="Hồ sơ và tài khoản" aria-haspopup="dialog">
+        <span class="portrait" id="my-portrait" aria-hidden="true"></span>
         <span class="who-main">
           <b id="who-name">Khách</b>
           <i id="who-class">chưa đăng nhập</i>
@@ -111,7 +113,7 @@
   <div class="sheet-card" role="dialog" aria-modal="true" aria-labelledby="auth-title">
     <button class="sheet-x" data-close aria-label="Đóng">&times;</button>
     <h2 id="auth-title">Tài khoản</h2>
-    <p class="tiny" style="margin-bottom:12px">Điểm lưu trên máy này. Không email, không số điện thoại.</p>
+    <p class="tiny" id="auth-note" style="margin-bottom:12px"></p>
     <div id="auth-body"></div>
     <div class="auth-msg" id="auth-msg" hidden></div>
   </div>
@@ -138,6 +140,11 @@
 <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" crossorigin="anonymous"></script>
 
 <script src="paper-a4.js"></script>
+<script src="study.js"></script>
+<script src="practice.js"></script>
+<script src="revision.js"></script>
+<script src="ranking.js"></script>
+<script src="profile.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

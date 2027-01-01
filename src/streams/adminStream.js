@@ -1,241 +1,153 @@
-import fs from "node:fs";
-import path from "node:path";
-import { readJsonBody, sendJson, sendText } from "../http/bodyParser.js";
+import fsp from "node:fs/promises";
+import { once } from "node:events";
+import { spawn } from "node:child_process";
+import { readJsonBody, RequestError, sendJson } from "../http/bodyParser.js";
+import { writeAtomic } from "../store/stateStore.js";
+import { serveFeedbackFile } from "./feedbackStream.js";
+import { checkUiFiles } from "./staticStream.js";
 
-/**
- * Toàn bộ API của bảng quản trị.
- *
- * Một tệp, theo khuôn `adminStream.js` của VuaLụi: các route cùng chia sẻ cách đọc trạng
- * thái, nên tách ra sẽ chỉ nhân bản phần khung. Mỗi khối dưới đây là một tài nguyên.
- */
-export function createAdminStream({ state, docsDir, dataDir, feedbackDir, listFeedback, stats, tunnelPath, remote = null }) {
+const ADMIN_SETTING = /^[ \t]*window\.HCUNG_ADMIN\s*=\s*(['"])([^'"\r\n]*)\1[ \t]*;?/m;
+
+async function readConfig(file) {
+  try {
+    return await fsp.readFile(file, "utf8");
+  } catch (err) {
+    if (err.code !== "ENOENT") throw err;
+    return "";
+  }
+}
+
+function contentPatch(body) {
+  const fields = { announcement: "string", maintenance: "boolean", maintenanceNote: "string" };
+  for (const [key, value] of Object.entries(body)) {
+    if (!Object.hasOwn(fields, key) || typeof value !== fields[key] || value.length > 4000) {
+      throw new RequestError(400, "Chỉ nhận thông báo, trạng thái và nội dung bảo trì (tối đa 4.000 ký tự).");
+    }
+  }
+  if (!Object.keys(body).length) throw new RequestError(400, "Thiếu nội dung cần lưu.");
+  return body;
+}
+
+function pageNumber(value, fallback, min, max) {
+  if (value === null) return fallback;
+  if (!/^\d+$/.test(value) || Number(value) < min) throw new RequestError(400, "Tham số phân trang không hợp lệ.");
+  return Math.min(Number(value), max);
+}
+
+async function fetchClasses(remote) {
+  try {
+    const r = await (remote.fetch || fetch)(remote.base + "/api/quiz/auth/classes", {
+      cache: "no-store", signal: AbortSignal.timeout(5000),
+    });
+    if (!r.ok) throw new RequestError(502, `Máy chủ tài khoản trả HTTP ${r.status}.`);
+    const data = await r.json();
+    if (!Array.isArray(data?.classes)) throw new RequestError(502, "Danh sách lớp không hợp lệ.");
+    return { rows: data.classes, remote: remote.base };
+  } catch (err) {
+    if (err instanceof RequestError) throw err;
+    if (err.name === "TimeoutError" || err.name === "AbortError") {
+      throw new RequestError(504, "Máy chủ tài khoản chưa trả lời sau 5 giây. Thử lại sau khoảng một phút.");
+    }
+    throw new RequestError(502, "Không đọc được danh sách từ máy chủ tài khoản.");
+  }
+}
+
+async function preview() {
+  const { exportPreview } = await import("../../scripts/export.mjs");
+  return exportPreview();
+}
+
+async function openFolder(folder) {
+  if (process.platform !== "win32") throw new RequestError(501, "Mở thư mục chỉ hỗ trợ máy chủ Windows.");
+  const child = spawn("explorer.exe", [folder], { detached: true, stdio: "ignore" });
+  await once(child, "spawn");
+  child.unref();
+}
+
+/** Bảng quản trị cục bộ. Dữ liệu tài khoản và lớp thuộc HCUNG_API, không ghi lớp cục bộ. */
+export function createAdminStream({
+  state, docsDir, adminDir, feedbackDir, listFeedback, stats, tunnelPath, remote = null,
+  exportPreview = preview,
+}) {
+  let classesPending;
+  let exportPending;
   return async function handleAdmin(req, res, pathname, url) {
     const name = pathname.slice("/api/admin/".length);
+    const get = req.method === "GET" || req.method === "HEAD";
+    const post = req.method === "POST";
+    const reply = (payload) => sendJson(res, 200, payload, req);
 
-    /*
-     * Lớp học giờ thuộc máy chủ tài khoản ở Render, không thuộc tệp `admin-state.json`.
-     *
-     * Bản cũ ghi lớp vào đây, và không ai đọc lại: web học tập hỏi `/api/quiz/auth/classes`
-     * trên Render, còn máy này trả một danh sách khác. Hai danh sách cùng tồn tại nghĩa là
-     * thầy tạo một lớp rồi học sinh không đăng ký được bằng mã đó — mà lỗi lại im lặng.
-     *
-     * Nên máy này chỉ chuyển tiếp. Ghi thì từ chối kèm lý do, vì ghi vào tệp cục bộ sẽ
-     * đúng là cái lỗi im lặng đó, chỉ ở dạng tệ hơn: bảng quản trị báo thành công.
-     */
     if (name === "classes" || name.startsWith("classes/")) {
-      if (!remote || !remote.base) {
-        sendJson(res, 503, {
-          ok: false,
-          error: "Chưa cấu hình địa chỉ máy chủ tài khoản. Đặt HCUNG_API hoặc sửa docs/config.js.",
-        }, req);
-        return;
+      if (!remote?.base) throw new RequestError(503, "Chưa cấu hình máy chủ tài khoản (HCUNG_API).");
+      if (name !== "classes" || !get) {
+        throw new RequestError(409, `Quản lý lớp trên ${remote.base}/admin, tab Tài khoản.`);
       }
-
-      if (name === "classes" && req.method === "GET") {
-        try {
-          /* Render gói miễn phí ngủ sau 15 phút; đánh thức mất 30–50 giây. Không có timeout
-             thì `fetch` treo, và bảng quản trị nhà treo theo — người dùng thấy một tab quay
-             mãi không có lý do. 8 giây rồi trả 504 kèm lời giải thích là hành vi đúng. */
-          const r = await fetch(remote.base + "/api/quiz/auth/classes", {
-            cache: "no-store",
-            signal: AbortSignal.timeout(8000),
-          });
-          if (!r.ok) {
-            /* 404 ở đây thường có nghĩa bản Render chưa có route tài khoản (chưa deploy).
-               Đọc thân như JSON sẽ ném và biến một thông báo rõ thành một lỗi mơ hồ. */
-            sendJson(res, 502, {
-              ok: false,
-              error: `Máy chủ tài khoản trả ${r.status} cho /api/quiz/auth/classes.`,
-              remote: remote.base,
-            }, req);
-            return;
-          }
-          const data = await r.json();
-          sendJson(res, 200, { rows: data.classes || [], remote: remote.base }, req);
-        } catch (err) {
-          const timedOut = err.name === "TimeoutError" || /abort/i.test(err.message || "");
-          sendJson(res, timedOut ? 504 : 502, {
-            ok: false,
-            error: timedOut
-              ? "Máy chủ tài khoản không trả lời trong 8 giây (Render có thể đang khởi động). Thử lại sau ~1 phút."
-              : "Không gọi được máy chủ: " + err.message,
-            remote: remote.base,
-          }, req);
-        }
-        return;
-      }
-
-      sendJson(res, 409, {
-        ok: false,
-        error: "Lớp được tạo trên máy chủ tài khoản. Mở " + remote.base + "/admin, tab TÀI KHOẢN.",
-      }, req);
-      return;
+      // Các tab cùng mở khi Render đang khởi động chỉ cần một lần gọi.
+      classesPending ??= fetchClasses(remote).finally(() => { classesPending = null; });
+      return reply(await classesPending);
     }
 
-    /* ── tổng quan ── */
-    if (name === "stats" && req.method === "GET") {
-      sendJson(res, 200, await stats(), req);
-      return;
+    if (name === "stats" && get) return reply(await stats());
+    if (name === "content" && get) return reply(state.read());
+    if (name === "content" && post) {
+      const patch = contentPatch(await readJsonBody(req));
+      return reply({ ...(await state.write(patch)), ok: true });
     }
 
-    /* ── nội dung: thông báo, bảo trì, địa chỉ tunnel ── */
-    if (name === "content" && req.method === "GET") {
-      sendJson(res, 200, state.read(), req);
-      return;
+    if (name === "tunnel" && get) {
+      const raw = await readConfig(tunnelPath);
+      return reply({ url: raw.match(ADMIN_SETTING)?.[2] || "" });
     }
-    if (name === "content" && req.method === "POST") {
-      let body;
-      try {
-        body = await readJsonBody(req);
-      } catch (err) {
-        sendJson(res, 400, { ok: false, error: err.message }, req);
-        return;
+    if (name === "tunnel" && post) {
+      const body = await readJsonBody(req);
+      if (typeof body.url !== "string") throw new RequestError(400, "Thiếu địa chỉ tunnel.");
+      const value = body.url.trim().replace(/\/+$/, "");
+      if (value && (!/^https?:\/\/[A-Za-z0-9.-]+(:\d+)?$/.test(value) || !URL.canParse(value))) {
+        throw new RequestError(400, "Địa chỉ phải có dạng https://ten-mien.");
       }
-      sendJson(res, 200, { ok: true, ...(await state.write(body)) }, req);
-      return;
-    }
-
-    /* ── địa chỉ tunnel: ghi thẳng vào docs/config.js ── */
-    if (name === "tunnel" && req.method === "GET") {
-      let current = "";
-      try {
-        const raw = fs.readFileSync(tunnelPath, "utf8");
-        const m = raw.match(/HCUNG_ADMIN\s*=\s*['"]([^'"]*)['"]/);
-        if (m) current = m[1];
-      } catch {
-        /* chưa có tệp */
-      }
-      sendJson(res, 200, { url: current }, req);
-      return;
-    }
-    if (name === "tunnel" && req.method === "POST") {
-      let body;
-      try {
-        body = await readJsonBody(req);
-      } catch (err) {
-        sendJson(res, 400, { ok: false, error: err.message }, req);
-        return;
-      }
-      const value = String(body.url || "").trim().replace(/\/+$/, "");
-      if (value && !/^https?:\/\/[A-Za-z0-9.-]+(:\d+)?$/.test(value)) {
-        sendJson(res, 400, { ok: false, error: "địa chỉ phải dạng https://ten-mien" }, req);
-        return;
-      }
-      let raw = "";
-      try {
-        raw = fs.readFileSync(tunnelPath, "utf8");
-      } catch {
-        /* tạo mới bên dưới */
-      }
+      // Không dựng lại toàn bộ tệp: HCUNG_API và các cài đặt khác phải được giữ nguyên.
+      const raw = await readConfig(tunnelPath);
       const line = `window.HCUNG_ADMIN = '${value}';`;
-      if (/window\.HCUNG_ADMIN\s*=\s*['"][^'"]*['"];/.test(raw)) {
-        raw = raw.replace(/window\.HCUNG_ADMIN\s*=\s*['"][^'"]*['"];/, line);
-      } else {
-        raw = (raw.trim() ? raw.trimEnd() + "\n" : "") + line + "\n";
-      }
-      fs.writeFileSync(tunnelPath, raw, "utf8");
-      sendJson(res, 200, {
-        ok: true,
-        url: value,
-        note: value
-          ? "đã ghi vào docs/config.js — chạy run.bat push để đẩy lên GitHub"
-          : "đã xoá địa chỉ — web công khai chạy hoàn toàn tĩnh",
-      }, req);
-      return;
+      const next = ADMIN_SETTING.test(raw) ? raw.replace(ADMIN_SETTING, line) : `${raw.trimEnd()}\n${line}\n`;
+      await writeAtomic(tunnelPath, next);
+      return reply({ ok: true, url: value, note: "Đã lưu địa chỉ thông báo. Đăng lại trang tĩnh để áp dụng." });
     }
 
-    /* ── góp ý ── */
-    if (name === "feedback" && req.method === "GET") {
-      sendJson(res, 200, { rows: await listFeedback(), folder: feedbackDir }, req);
-      return;
+    if (name === "feedback" && get) {
+      const limit = pageNumber(url.searchParams.get("limit"), 50, 1, 100);
+      const offset = pageNumber(url.searchParams.get("offset"), 0, 0, 1_000_000);
+      return reply({ ...(await listFeedback({ limit, offset })), folder: feedbackDir });
     }
-    if (name === "feedback-file" && req.method === "GET") {
-      const { serveFeedbackFile } = await import("./feedbackStream.js");
-      await serveFeedbackFile(feedbackDir, url.searchParams.get("name"), res);
-      return;
+    if (name === "feedback-file" && get) {
+      return serveFeedbackFile(feedbackDir, url.searchParams.get("name"), res);
     }
 
-    /* ── lớp: chuyển tiếp lên máy chủ tài khoản (xem khối đầu tệp) ── */
-    if (name === "classes" && req.method === "GET") {
-      const s = state.read();
-      const rows = Object.values(s.classes || {}).sort((a, b) => a.code.localeCompare(b.code));
-      sendJson(res, 200, { rows }, req);
-      return;
-    }
-    if (name === "classes" && req.method === "POST") {
-      let body;
+    if (name === "export" && post) {
+      // Bản xem trước riêng; tránh hai lần xuất ghi đồng thời vào cùng thư mục.
+      exportPending ??= Promise.resolve().then(exportPreview).finally(() => { exportPending = null; });
       try {
-        body = await readJsonBody(req);
-      } catch (err) {
-        sendJson(res, 400, { ok: false, error: err.message }, req);
-        return;
+        return reply({ exported: true, output: await exportPending });
+      } catch {
+        throw new RequestError(500, "Không xuất được bản xem trước. Kiểm tra tệp dữ liệu nguồn và quyền ghi.");
       }
-      const code = String(body.code || "").trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
-      const label = String(body.name || "").trim();
-
-      if (code.length < 4 || code.length > 8) {
-        sendJson(res, 400, { ok: false, error: "mã lớp 4–8 ký tự, chữ và số" }, req);
-        return;
-      }
-      const s = state.read();
-      s.classes = s.classes || {};
-      if (s.classes[code]) {
-        sendJson(res, 400, { ok: false, error: "mã lớp đã tồn tại" }, req);
-        return;
-      }
-      s.classes[code] = { code, name: label || `Lớp ${code}`, created: new Date().toISOString() };
-      await state.write({ classes: s.classes });
-      sendJson(res, 200, { ok: true, class: s.classes[code] }, req);
-      return;
     }
-    if (name.startsWith("classes/") && req.method === "DELETE") {
-      const code = decodeURIComponent(name.slice("classes/".length)).toUpperCase();
-      const s = state.read();
-      s.classes = s.classes || {};
-      if (!s.classes[code]) {
-        sendJson(res, 404, { ok: false, error: "không có lớp này" }, req);
-        return;
-      }
-      delete s.classes[code];
-      await state.write({ classes: s.classes });
-      sendJson(res, 200, { ok: true }, req);
-      return;
-    }
-
-    /* ── công cụ ── */
-    if (name === "export" && req.method === "POST") {
-      sendJson(res, 200, { output: "chạy run.bat export trên máy để xuất lại dữ liệu" }, req);
-      return;
-    }
-    if (name === "check-data" && req.method === "POST") {
-      const s = await stats();
-      const problems = [];
-      if (!s.bank) problems.push("bank.js rỗng hoặc thiếu");
-      if (!s.papers) problems.push("exam-index.js rỗng hoặc thiếu");
-      if (!s.vocab) problems.push("vocab.js rỗng hoặc thiếu");
-      if (!s.grammar) problems.push("grammar.js rỗng hoặc thiếu");
+    if (name === "check-ui" && post) return reply(await checkUiFiles({ docsDir, adminDir }));
+    if (name === "check-data" && post) {
+      const s = await stats({ verify: true });
+      const problems = s.problems;
       const output = problems.length
         ? "Có vấn đề:\n- " + problems.join("\n- ")
         : `OK\ncâu luyện tập: ${s.bank}\nđề: ${s.papers} (${s.examQuestions} câu, `
           + `${s.basic} cơ bản / ${s.advanced} nâng cao)\ntừ vựng: ${s.vocab}\n`
           + `ngữ pháp: ${s.grammar}\ntổng dung lượng: ${s.sizeMB} MB`;
-      sendJson(res, 200, { output }, req);
-      return;
+      return reply({ ok: !problems.length, problems, output });
     }
-    if (name === "open-docs" && req.method === "POST") {
-      const { spawn } = await import("node:child_process");
-      spawn("explorer", [docsDir], { detached: true, shell: true }).unref();
-      sendJson(res, 200, { output: "đã mở thư mục docs" }, req);
-      return;
+    if ((name === "open-docs" || name === "open-feedback") && post) {
+      const feedback = name === "open-feedback";
+      if (feedback) await fsp.mkdir(feedbackDir, { recursive: true });
+      await openFolder(feedback ? feedbackDir : docsDir);
+      return reply({ output: feedback ? "Đã mở thư mục góp ý." : "Đã mở thư mục docs." });
     }
-    if (name === "open-feedback" && req.method === "POST") {
-      const { spawn } = await import("node:child_process");
-      fs.mkdirSync(feedbackDir, { recursive: true });
-      spawn("explorer", [feedbackDir], { detached: true, shell: true }).unref();
-      sendJson(res, 200, { output: "đã mở thư mục góp ý" }, req);
-      return;
-    }
-
-    sendJson(res, 404, { ok: false, error: "không có api này" }, req);
+    throw new RequestError(404, "Không có API này.");
   };
 }

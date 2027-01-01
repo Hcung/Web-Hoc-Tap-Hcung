@@ -1,8 +1,7 @@
 /*
   Hcung · Web Học Tập — máy chấm điểm tại chỗ
 
-  Mọi thứ chạy trong trình duyệt: không server, không tài khoản, không gửi dữ liệu đi đâu.
-  Tiến độ lưu trong localStorage của máy đang dùng.
+  Chấm trong trình duyệt, lưu tiến độ theo tài khoản. Việc đồng bộ điểm do ServerSync đảm nhiệm.
 
   Bốn thứ được tính ở đây:
 
@@ -27,37 +26,53 @@ const Progress = {
   KEY: 'hcung_progress_v2',
   DEVICE_KEY: 'hcung_device_v1',
 
-  /**
-   * Khoá lưu trữ, tách theo người dùng.
-   *
-   * Trên máy dùng chung của lớp, một khoá chung nghĩa là hai học sinh thấy điểm của nhau —
-   * và bảng vinh danh cộng dồn công của người khác vào tên mình. Đăng nhập thì khoá có tên
-   * người dùng; chưa đăng nhập thì dùng khoá cũ, để dữ liệu đã có không mất.
-   */
+  // Giữ khoá cũ cho tài khoản trên máy, tách tài khoản máy chủ trùng tên.
   storageKey() {
     const who = (typeof Accounts !== 'undefined') ? Accounts.current() : null;
-    return who ? this.KEY + ':' + who.username : this.KEY;
+    return who ? this.KEY + (who.server ? ':server:' : ':') + who.username : this.KEY;
   },
 
   load() {
-    if (this.data) return this.data;
-    let raw = null;
+    const key = this.storageKey();
+    if (this.data && this.owner === key) return this.data;
+    this.owner = key;
+    let raw;
     try {
-      raw = JSON.parse(localStorage.getItem(this.storageKey()) || 'null');
-    } catch {
-      raw = null;
+      let value = localStorage.getItem(key);
+      const serverPrefix = this.KEY + ':server:';
+      if (!value && key.startsWith(serverPrefix) && typeof Accounts.hasLocalUser === 'function') {
+        // Không đoán chủ của dữ liệu cũ nếu trên máy có tài khoản cùng tên.
+        const username = key.slice(serverPrefix.length);
+        const legacy = this.KEY + ':' + username;
+        if (Accounts.hasLocalUser(username) === false) {
+          value = localStorage.getItem(legacy);
+          if (value) {
+            // Parse trước khi di trú: vẫn giữ được lịch sử trong phiên nếu hết chỗ.
+            raw = JSON.parse(value);
+            localStorage.setItem(key, value);
+            localStorage.removeItem(legacy);
+          }
+        }
+      }
+      raw ??= JSON.parse(value || 'null');
+    } catch { /* Không có bộ nhớ trình duyệt: vẫn cho làm bài trong phiên này. */ }
+    const record = (v) => v && typeof v === 'object' && !Array.isArray(v);
+    const p = this.data = record(raw) ? raw : this.blank();
+    for (const name of ['lessons', 'papers', 'best', 'board', 'enDone', 'wrong']) {
+      if (!record(p[name])) p[name] = {};
     }
-    this.data = raw && typeof raw === 'object' ? raw : this.blank();
-    this.data.lessons = this.data.lessons || {};
-    this.data.papers = this.data.papers || {};
-    this.data.best = this.data.best || {};
-    this.data.board = this.data.board || {};
-    this.data.sprints = this.data.sprints || [];
-    this.data.enDone = this.data.enDone || {};
-    this.data.enToday = this.data.enToday || { day: '', points: 0 };
-    this.data.points = Number(this.data.points) || 0;
-    this.data.lastLogin = this.data.lastLogin || '';
-    return this.data;
+    if (!Array.isArray(p.sprints)) p.sprints = [];
+    if (!record(p.enToday)) p.enToday = { day: '', points: 0 };
+    p.points = Number.isFinite(Number(p.points)) ? Number(p.points) : 0;
+    p.lastLogin = p.lastLogin || '';
+    // Lịch sử trước đây chỉ ghi id đề, không ghi môn.
+    const index = typeof Data !== 'undefined' ? Data.index() : [];
+    for (const [id, entry] of Object.entries(p.papers)) {
+      if (!record(entry)) { delete p.papers[id]; continue; }
+      if (!entry.subject) entry.subject = /^gen-([a-z]+)-/.exec(id)?.[1] || index.find((x) => x.id === id)?.subject;
+      entry.score = Number.isFinite(Number(entry.score)) ? Number(entry.score) : 0;
+    }
+    return p;
   },
 
   blank() {
@@ -66,10 +81,11 @@ const Progress = {
       created: new Date().toISOString(),
       points: 0,
       lessons: {},   // "môn|chủ đề" -> ISO date
-      papers: {},    // paper id -> { score, outOf10, ai, at, done }
+      papers: {},    // paper id -> { subject, tier, title, score, raw, ai, at, done, paid, mastery }
       best: {},      // môn -> điểm cao nhất trên đề cơ bản, sau phạt
       board: {},     // môn -> điểm vinh danh
       sprints: [],
+      wrong: {},
       lastLogin: '',
       /* Tiếng Anh: câu nào đã được tính điểm (chống cộng trùng) và điểm đã nhận hôm nay
          (chống cày). Hai khoá này phải có mặt trong `blank()` chứ không chỉ được tạo
@@ -81,27 +97,29 @@ const Progress = {
   },
 
   save() {
+    if (!this.data || this.owner !== this.storageKey()) return false;
     try {
-      localStorage.setItem(this.storageKey(), JSON.stringify(this.data));
+      localStorage.setItem(this.owner, JSON.stringify(this.data));
+      return true;
     } catch (e) {
       if (!this.warned) {
         this.warned = true;
         console.warn('không lưu được tiến độ:', e.message);
+        if (typeof toast === 'function') toast('Không thể lưu tiến độ trên máy này. Hãy kiểm tra bộ nhớ trình duyệt.', 'bad');
       }
+      return false;
     }
   },
 
   deviceId() {
-    /* hằng số nằm trong hàm: `Progress` phải dùng được cả khi tệp này bị nạp tách rời
-       (test, hoặc một lần tách module sau này), không phụ thuộc biến top-level */
-    let id = localStorage.getItem(this.DEVICE_KEY);
-    if (!id) {
-      const a = new Uint8Array(8);
-      crypto.getRandomValues(a);
-      id = 'dev_' + Array.from(a, (b) => b.toString(36)).join('').slice(0, 14);
+    try {
+      const saved = localStorage.getItem(this.DEVICE_KEY);
+      if (saved) return saved;
+      const a = crypto.getRandomValues(new Uint8Array(8));
+      const id = 'dev_' + Array.from(a, (b) => b.toString(36)).join('').slice(0, 14);
       localStorage.setItem(this.DEVICE_KEY, id);
-    }
-    return id;
+      return id;
+    } catch { return ''; }
   },
 
   lessonDone(subject, topic) {
@@ -133,13 +151,12 @@ const Progress = {
    */
   finishPaper(paperId, outOf10) {
     const p = this.load();
-    if (p.papers[paperId] && p.papers[paperId].paid) return 0;
+    if (!paperId || p.papers[paperId]?.paid) return 0;
     const gain = this.masteryFromScore(outOf10);
     if (gain > 0) p.points = round2(p.points + gain);
-    if (p.papers[paperId]) {
-      p.papers[paperId].paid = true;
-      p.papers[paperId].mastery = gain;
-    }
+    const entry = p.papers[paperId] ||= { score: round2(outOf10), done: true, at: new Date().toISOString() };
+    entry.paid = true;
+    entry.mastery = gain;
     this.save();
     return gain;
   },
@@ -162,7 +179,7 @@ const Progress = {
    * cũng là câu sai của chủ đề đó. `tries` đếm số lần sai để câu sai nhiều lần nổi lên
    * đầu danh sách ôn.
    */
-  markWrong(question, subject, topic) {
+  markWrong(question, subject, topic, defer = false) {
     if (!question || !question.id) return;
     const p = this.load();
     if (!p.wrong || typeof p.wrong !== 'object') p.wrong = {};
@@ -182,11 +199,11 @@ const Progress = {
       });
     }
     p.wrong[key] = list;
-    this.save();
+    if (!defer) this.save();
   },
 
   /** Làm đúng lại một câu đã nằm trong sổ thì gỡ ra — sổ chỉ giữ câu còn yếu. */
-  clearWrong(questionId, subject, topic) {
+  clearWrong(questionId, subject, topic, defer = false) {
     if (!questionId) return;
     const p = this.load();
     const key = (subject || '') + '|' + (topic || '');
@@ -196,6 +213,16 @@ const Progress = {
     if (i < 0) return;
     list.splice(i, 1);
     if (!list.length) delete p.wrong[key];
+    if (!defer) this.save();
+  },
+
+  // Chỉ câu từ ngân hàng có thể mở lại ở màn ôn tập. Ghi cả lượt một lần.
+  reviewAnswers(detail) {
+    for (const { q, ok, complete } of detail) {
+      if (!complete || !q.subject || !q.topic) continue;
+      if (ok) this.clearWrong(q.id, q.subject, q.topic, true);
+      else this.markWrong(q, q.subject, q.topic, true);
+    }
     this.save();
   },
 
@@ -268,7 +295,7 @@ const Progress = {
    * Điểm sau phạt là con số được lưu và được dùng để mở khoá, nên một lượt có AI không
    * thể mở đề nâng cao dù điểm thô đủ 8,5.
    */
-  recordPaper(paperId, subject, tier, outOf10raw, ai) {
+  recordPaper(paperId, subject, tier, outOf10raw, ai, title) {
     const p = this.load();
     const outOf10 = ai ? round2(outOf10raw * 0.6) : round2(outOf10raw);
 
@@ -276,6 +303,7 @@ const Progress = {
        nên mỗi lần làm lại cùng một đề được cộng mastery thêm lần nữa (QA #2). */
     p.papers[paperId] = {
       ...(p.papers[paperId] || {}),
+      subject, tier, title,
       score: outOf10,
       raw: round2(outOf10raw),
       ai: !!ai,
@@ -310,7 +338,7 @@ const Progress = {
     const rows = [];
     for (const [subject, points] of Object.entries(p.board)) {
       if (!points) continue;
-      const papers = Object.keys(p.papers).length;
+      const papers = Object.values(p.papers).filter((x) => x.subject === subject).length;
       rows.push({
         subject,
         points: round2(points),
@@ -328,7 +356,9 @@ const Progress = {
     const lessons = subject
       ? Object.keys(p.lessons).filter((k) => k.startsWith(subject + '|')).length
       : Object.keys(p.lessons).length;
-    const papers = Object.keys(p.papers).length;
+    const papers = subject
+      ? Object.values(p.papers).filter((x) => x.subject === subject).length
+      : Object.keys(p.papers).length;
     const best = round2(Number(p.best[subject]) || 0);
     return {
       points: round2(p.points),
@@ -341,6 +371,8 @@ const Progress = {
   },
 
   reset() {
+    this.owner = this.storageKey();
+    if (typeof ExamDraft !== 'undefined') ExamDraft.clear();
     this.data = this.blank();
     this.save();
   },
@@ -362,42 +394,30 @@ const Grade = {
   letter(s) {
     const t = String(s || '').trim().replace(/^[^A-Za-z0-9]+/, '');
     const c = (t[0] || '').toUpperCase();
-    return 'ABCD'.includes(c) ? c : '';
+    return 'ABCDE'.includes(c) ? c : '';
   },
 
   marks(s) {
     return String(s || '')
       .split('')
       .map((c) => ({ 'Đ': 'Đ', 'đ': 'Đ', 'D': 'Đ', 'd': 'Đ', 'S': 'S', 's': 'S' }[c] || ''))
-      .join('')
-      .slice(0, 4);
+      .join('');
   },
 
-  /**
-   * Chuẩn hoá câu trả lời ngắn.
-   *
-   * Bỏ ký hiệu không mang nghĩa: ≈ ± ~ và đơn vị đi kèm trong ngoặc. Đề thật viết đáp án
-   * kiểu "≈ 9,8" hoặc "9,8 (m/s)", còn học sinh gõ "9,8" — nếu không bỏ thì câu đúng bị
-   * chấm sai, và đó là lỗi tệ nhất mà một web học tập có thể mắc.
-   */
+  // Không xoá ngoặc cuối trong công thức hoá học hay danh sách (1), (2), (6).
   short(s) {
-    return String(s || '')
-      .trim()
-      .replace(/\s+/g, ' ')
-      .replace(/[≈∼~]/g, '')
-      .replace(/[±]/g, '')
-      /*
-       * Bỏ đơn vị trong ngoặc ở CUỐI chuỗi.
-       *
-       * Bản cũ chỉ bỏ ngoặc có chữ "đơn vị" — nên `9,8 (m/s²)` không khớp `9,8`, và học
-       * sinh gõ đúng đáp án như đề viết lại bị chấm sai. Đề thật viết đơn vị trong ngoặc ở
-       * đúng vị trí này; không có trường hợp nào ngoặc cuối lại là phần có nghĩa của đáp án.
-       */
-      .replace(/\s*\([^)]*\)\s*$/g, '')
-      .replace(/,/g, '.')
-      .toLowerCase()
-      .replace(/\.+$/, '')
-      .trim();
+    return String(s ?? '').trim().replace(/\s+/g, ' ')
+      .replace(/^[≈∼~±]\s*/, '').replace(/−/g, '-')
+      .replace(/,/g, '.').toLowerCase().replace(/\.+$/, '').trim();
+  },
+
+  // Không coi đuôi của 1/4, 10^8, 1:1 hay 2,4,5,6 là đơn vị của số đầu.
+  quantity(text) {
+    const m = /^([+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:e[+-]?\d+)?)\s*(.*)$/.exec(text);
+    if (!m || !Number.isFinite(Number(m[1]))) return null;
+    const unit = m[2].replace(/^\(([^()]+)\)$/, '$1').trim();
+    if (unit && !/^(?:[%‰]|triệu tấn|[\p{L}°µ]+[²³]?(?:\/[\p{L}µ]+[²³]?)?)$/u.test(unit)) return null;
+    return { num: Number(m[1]), unit };
   },
 
   /**
@@ -431,92 +451,113 @@ const Grade = {
     return a === b;
   },
 
-  check(type, expected, given) {
-    const e = String(expected ?? '');
-    const g = String(given ?? '');
+  answered(q, given) {
+    const text = String(given ?? '').trim();
+    if (q.type === 'true_false') return !text.includes('?') && this.marks(text).length === 4;
+    if (q.type === 'mcq') return !!text && Object.hasOwn(q.options || {}, this.letter(text));
+    return text.length > 0;
+  },
 
+  // Lượt đấu và đề thi dùng chung trọng số, mẫu số và cách đếm câu đã trả lời.
+  paper(questions, answers) {
+    let score = 0, max = 0, correct = 0, answered = 0;
+    const detail = questions.map((q) => {
+      const given = answers[q.id] ?? '';
+      const complete = this.answered(q, given);
+      const ok = complete && this.matchesQuestion(q, given);
+      const weight = q.type === 'true_false' ? 1 : q.type === 'short_answer' ? 0.75 : 0.5;
+      max += weight;
+      if (complete) answered += 1;
+      if (ok) { score += weight; correct += 1; }
+      return { q, given, ok, complete };
+    });
+    return { raw: max ? score / max * 10 : 0, correct, answered, detail };
+  },
+
+  matchesQuestion(q, given) {
+    if (q.type !== 'short_answer' || !q.revision) return this.check(q.type, q.answer, given);
+    const candidates = [q.answer, ...(q.acceptedAnswers || [])];
+    const value = this.short(given);
+    if (!value) return false;
+    return candidates.some(candidate => {
+      if (!Number.isFinite(q.tolerance)) return this.check(q.type, candidate, given);
+      if (this.short(candidate) === value) return true;
+      const actual = this.quantity(value), expected = this.quantity(this.short(candidate));
+      return !!(actual && expected && (!actual.unit || actual.unit === expected.unit)
+        && Math.abs(actual.num - expected.num) <= q.tolerance + Number.EPSILON);
+    });
+  },
+
+  check(type, expected, given) {
     if (type === 'mcq') {
-      const a = this.letter(g);
-      return a !== '' && a === this.letter(e);
+      const answer = this.letter(given);
+      return !!answer && answer === this.letter(expected);
     }
     if (type === 'true_false') {
-      const a = this.marks(g);
-      /* "ĐSĐS" là bốn ký tự, không phải bốn byte: đếm bằng [...str] */
-      return [...a].length === 4 && a === this.marks(e);
+      const marks = this.marks(given);
+      return marks.length === 4 && marks === this.marks(expected);
     }
-
-    const a = this.short(g);
-    const b = this.short(e);
+    const a = this.short(given), b = this.short(expected);
+    if (!a || !b) return false;
     if (a === b) return true;
+    const input = this.quantity(a), target = this.quantity(b);
+    if (!input || !target || (input.unit && input.unit !== target.unit)) return false;
+    // Có thể bỏ đơn vị ghi sẵn ở đáp án, nhưng không tự thêm hoặc đổi đơn vị.
+    return input.num === target.num || Math.abs(input.num - target.num) < Math.abs(target.num) * 0.005;
+  },
+};
 
-    /*
-     * So sánh số có sai số — NHƯNG chỉ khi cả hai vế đều là số thuần.
-     *
-     * ## Lỗi cũ
-     *
-     * `parseFloat('10m')` trả `10`, nên học sinh gõ `10kg` hoặc `10%` cho đáp án `10` vẫn
-     * được chấm đúng. Đo được: `10m`, `10kg`, `10%`, `9.8abc`, `5 con` đều qua. Với đề Vật
-     * lí, `10` và `10m` là hai câu trả lời khác nhau về đơn vị — chấm đúng cả hai là dạy sai.
-     *
-     * ## Cách sửa
-     *
-     * Chỉ so số khi chuỗi đã chuẩn hoá là số thuần (cho phép dấu trừ và một dấu chấm thập
-     * phân). Có chữ cái, phần trăm, hay đơn vị phía sau thì rơi xuống so chuỗi — và ở đó
-     * `10kg` khác `10` nên bị chấm sai, đúng như mong đợi.
-     *
-     * Đơn vị trong ngoặc đã bị `short()` bỏ từ trước: `9,8 (m/s)` vẫn khớp `9,8`. Chỉ đơn vị
-     * gõ liền không ngoặc mới bị tính là khác — và đó là chủ ý.
-     */
-    /*
-     * So phần SỐ, rồi so ĐƠN VỊ nếu cả hai bên đều có.
-     *
-     * ## Ba lỗi phải tránh cùng lúc
-     *
-     * 1. `parseFloat` nuốt đơn vị: `10kg` từng được chấm đúng cho đáp án `10`. Sửa bằng
-     *    cách chỉ so số khi chuỗi là số thuần — nhưng cách đó phá trường hợp thứ hai.
-     * 2. Đáp án CÓ đơn vị gõ liền trong dữ liệu thật: `20%`, `28%`, `100 phút`, `60S`,
-     *    `29,5%`. Học sinh gõ `20` cho đáp án `20%` là đúng — chặn nó là chấm oan.
-     * 3. Hai đơn vị khác nhau thì phải sai: `100 phút` không nhận `100 giây`.
-     *
-     * ## Quy tắc
-     *
-     *     số khác nhau                        -> sai
-     *     số giống, cả hai có đơn vị, khác     -> sai
-     *     số giống, một bên không có đơn vị    -> đúng
-     *     số giống, đơn vị giống               -> đúng
-     *
-     * Dòng thứ ba là chỗ chấp nhận có chủ đích: đề không ghi đơn vị thì không có căn cứ nào
-     * để nói `10kg` sai khi đáp án là `10` — máy không biết đề hỏi khối lượng hay chiều dài.
-     * Chỉ khi HAI BÊN cùng nêu đơn vị mà chúng khác nhau thì mới có bằng chứng để chấm sai.
-     */
-    const split = (s) => {
-      const m = String(s).match(/^(-?\d+(?:\.\d+)?)\s*(.*)$/);
-      return m ? { num: parseFloat(m[1]), unit: m[2].replace(/\s+/g, ' ').trim() } : null;
+/* Chỉ lưu mã câu, hoán vị và bài làm. Nội dung, hình và đáp án luôn lấy lại từ
+   bộ đề gốc, không chèn HTML lấy từ localStorage vào trang. */
+const ExamDraft = {
+  key() { return Progress.storageKey() + ':exam-draft-v1'; },
+
+  read() {
+    try {
+      const d = JSON.parse(localStorage.getItem(this.key()) || 'null');
+      if (!d || typeof d.id !== 'string' || !d.id || typeof d.title !== 'string'
+          || typeof d.subject !== 'string' || !['basic', 'advanced'].includes(d.stage)
+          || !['hk1', 'hk2', 'tonghop', 'tn', 'library'].includes(d.track)
+          || !Number.isFinite(d.updated) || !Number.isFinite(d.started)
+          || !Array.isArray(d.ids) || !d.ids.length || d.ids.length !== d.total
+          || new Set(d.ids).size !== d.total || !d.ids.every((id) => typeof id === 'string')
+          || !Number.isInteger(d.answered) || d.answered < 0 || d.answered > d.total
+          || !d.answers || typeof d.answers !== 'object' || Array.isArray(d.answers)
+          || (d.generated && (!Array.isArray(d.orders) || d.orders.length !== d.total
+            || !d.orders.every((order) => typeof order === 'string')))) return null;
+      return d;
+    } catch { return null; }
+  },
+
+  save(exam, replace = false) {
+    if (!exam || exam.owner !== Progress.storageKey()) return false;
+    const { paper, answers, started, track } = exam;
+    const current = this.read();
+    // Một tab cũ không được ghi đè đề mới hoặc khôi phục đề đã nộp ở tab khác.
+    if (!replace && (current ? current.started !== started || current.id !== paper.id : exam.saved)) return false;
+    const { hidden, paste, copy, automation } = Proctor.signals;
+    const draft = {
+      id: paper.id, title: paper.title, subject: paper.subject, track, stage: paper.tier,
+      started, updated: Date.now(), answers, generated: !!paper.generated,
+      ids: paper.questions.map((q) => q.id),
+      orders: paper.generated ? paper.questions.map((q) => q.optionOrder || '') : undefined,
+      total: paper.questions.length,
+      answered: paper.questions.filter((q) => Grade.answered(q, answers[q.id])).length,
+      signals: { hidden, paste, copy, automation },
     };
-
-    const pa = split(a);
-    const pb = split(b);
-    if (pa && pb) {
-      const scale = Math.max(Math.abs(pa.num), Math.abs(pb.num), 1);
-      if (Math.abs(pa.num - pb.num) / scale >= 0.005) return false;
-      /*
-       * Số khớp. Giờ xét đơn vị — hai chiều KHÔNG đối xứng:
-       *
-       *   đáp án có, bài làm không   → ĐÚNG.  Đề ghi `20%`, học sinh gõ `20` là đúng ý;
-       *                                        bắt gõ lại ký hiệu là bắt đúng định dạng,
-       *                                        không phải đúng kiến thức.
-       *   đáp án không, bài làm có   → SAI.   Đáp án `10` nghĩa là đề không nêu đơn vị;
-       *                                        học sinh thêm `kg` là tự bịa một chiều đo
-       *                                        mà đề không hỏi. Trước đây `10kg` được
-       *                                        chấm đúng cho `10`, và đó là lỗ hổng.
-       *   cả hai có, khác nhau       → SAI.   `100 phút` không nhận `100 giây`.
-       */
-      if (!pb.unit && pa.unit) return false;
-      if (pa.unit && pb.unit && pa.unit !== pb.unit) return false;
+    try {
+      localStorage.setItem(this.key(), JSON.stringify(draft));
+      exam.saved = true;
       return true;
-    }
+    } catch { return false; }
+  },
 
-    return false;
+  clear(attempt) {
+    if (attempt) {
+      const current = this.read();
+      if (!current || current.id !== attempt.id || current.started !== attempt.started) return false;
+    }
+    try { localStorage.removeItem(this.key()); return true; } catch { return false; }
   },
 };
 
@@ -542,6 +583,7 @@ const Proctor = {
   },
 
   reset() {
+    this.signals.automation = typeof navigator !== 'undefined' && !!navigator.webdriver;
     this.signals.hidden = 0;
     this.signals.paste = 0;
     this.signals.copy = 0;
