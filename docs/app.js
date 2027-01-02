@@ -2594,7 +2594,14 @@ async function loadStatus() {
   }
   maintenanceActive = false;
   maintenanceRevision = Number(status.maintenanceRevision) || maintenanceRevision;
-  if (curtain) { location.reload(); return; }
+  if (curtain) {
+    curtain.remove();
+    for (const node of $$('.topbar, #view, #gate, #sheet-auth, #mod-screen')) node.inert = false;
+    document.body.classList.remove('gated', 'maintenance-active');
+    resetSessionView();
+    showGate('login');
+    return;
+  }
   const old = $('.annbar');
   if (old && old.querySelector('#ann-text').textContent !== status.announcement) old.remove();
   if (status.announcement && !$('.annbar') && loadStatus.dismissed !== status.announcement) {
@@ -2677,9 +2684,9 @@ function boot() {
   showGate('login');
   connectGate();
   if (Status.api) {
-    loadStatus();
+    void loadStatus();
     setInterval(() => {
-      if (!document.hidden) loadStatus();
+      if (!document.hidden) void loadStatus();
     }, 5000);
   }
   setInterval(checkSession, 15000);
