@@ -343,7 +343,7 @@ function gateConnection() {
   if (!form) return;
   note.textContent = checking ? 'Nhập thông tin tài khoản của bạn.' : Accounts.offline
     ? (reg ? 'Tạo tài khoản riêng trên máy này, không gửi lên lớp.' : 'Đăng nhập bằng tài khoản đã tạo trên máy này.')
-    : (reg ? 'Nhập lớp của bạn để gửi yêu cầu duyệt tới thầy.' : 'Dùng tài khoản đã được thầy duyệt để vào học.');
+    : (reg ? 'Nhập lớp của bạn để gửi yêu cầu duyệt tới Cường.' : 'Dùng tài khoản đã được Cường duyệt để vào học.');
 }
 
 function passwordField(id, mode) {
@@ -425,7 +425,7 @@ function gatePane(mode) {
       if (!form.isConnected) return;
       if (user.pending) {
         $('.gate-title').textContent = 'Đã gửi đăng ký';
-        $('.gate-sub').textContent = `Tài khoản @${user.username} đang chờ thầy duyệt.`;
+        $('.gate-sub').textContent = `Tài khoản @${user.username} đang chờ Cường duyệt.`;
         body.innerHTML = '<button class="btn primary wide" type="button">Quay lại đăng nhập</button>';
         const back = $('button', body);
         back.addEventListener('click', () => { gatePane('login'); $('#gk-u').value = user.username; $('#gk-p').focus(); });

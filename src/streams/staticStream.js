@@ -38,6 +38,12 @@ export function safeJoin(base, urlPath) {
 
 // Tệp đề lớn không cần đọc và băm lại khi trình duyệt kiểm tra bản cache chưa đổi.
 const tags = new Map();
+const bodyCache = new Map();
+const MAX_CACHED_BODY_BYTES = 256 * 1024;
+
+function evictOldest(map) {
+  if (map.size >= 256) map.delete(map.keys().next().value);
+}
 
 export async function serveFile(res, file) {
   try {
@@ -53,18 +59,29 @@ export async function serveFile(res, file) {
       "Cache-Control": "no-cache, must-revalidate",
     };
     let buf;
-    if (previous?.stamp === stamp && matches(previous.tag)) {
+    const cached = bodyCache.get(file);
+    if (cached?.stamp === stamp) {
+      buf = cached.body;
+      headers.ETag = cached.tag;
+    } else if (previous?.stamp === stamp && matches(previous.tag)) {
       headers.ETag = previous.tag;
     } else {
       buf = await fsp.readFile(file);
       headers.ETag = '"' + createHash("sha256").update(buf).digest("hex").slice(0, 24) + '"';
       if (tags.size >= 256) tags.delete(tags.keys().next().value);
       tags.set(file, { stamp, tag: headers.ETag });
+      if (buf.length <= MAX_CACHED_BODY_BYTES) {
+        evictOldest(bodyCache);
+        bodyCache.set(file, { stamp, tag: headers.ETag, body: buf });
+      } else {
+        bodyCache.delete(file);
+      }
     }
     if (matches(headers.ETag)) {
       res.writeHead(304, headers);
       res.end();
     } else {
+      if (!buf) buf = await fsp.readFile(file);
       headers["Content-Length"] = buf.length;
       res.writeHead(200, headers);
       res.end(res.req?.method === "HEAD" ? undefined : buf);

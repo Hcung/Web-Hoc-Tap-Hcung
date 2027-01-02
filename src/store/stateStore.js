@@ -20,6 +20,8 @@ export function createStateStore(file) {
     announcement: "",
     maintenance: false,
     maintenanceNote: "Hệ thống đang nâng cấp. Vui lòng quay lại sau ít phút.",
+    maintenanceRevision: 0,
+    maintenanceChangedAt: 0,
     classes: {},
   };
   let cache;
@@ -43,7 +45,12 @@ export function createStateStore(file) {
     // Hai tab có thể đồng thời lưu thông báo và bảo trì. Ghép sau lần ghi trước,
     // chỉ công bố bản mới sau khi ghi thành công; một lần lỗi không chặn lần kế.
     const task = pending.then(async () => {
-      const merged = { ...read(), ...patch };
+      const current = read();
+      const merged = { ...current, ...patch };
+      if (patch.maintenance === true && current.maintenance !== true) {
+        merged.maintenanceRevision = (Number(current.maintenanceRevision) || 0) + 1;
+        merged.maintenanceChangedAt = Date.now();
+      }
       await writeAtomic(file, JSON.stringify(merged, null, 2));
       cache = merged;
       return cache;

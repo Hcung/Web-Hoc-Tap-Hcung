@@ -167,11 +167,23 @@ bindForm('ann', async () => {
   previewNotice();
   return { output: announcement ? 'Đã lưu thông báo.' : 'Đã gỡ thông báo.' };
 });
+function announceMaintenance(note) {
+  const message = { type: 'maintenance', note };
+  try { localStorage.setItem('hcung-maintenance-kick', JSON.stringify({ ...message, at: Date.now() })); } catch { /* polling remains the fallback */ }
+  try {
+    if ('BroadcastChannel' in window) {
+      const channel = new BroadcastChannel('hcung-maintenance');
+      channel.postMessage(message);
+      channel.close();
+    }
+  } catch { /* polling remains the fallback */ }
+}
 bindForm('mnt', async () => {
   const maintenance = $('#mnt-on').checked;
   const saved = await api('content', { maintenance, maintenanceNote: $('#mnt-note').value.trim() });
   if (!saved.ok) throw new Error('Chưa lưu được chế độ bảo trì.');
   $('#mnt-note').value = saved.maintenanceNote;
+  if (saved.maintenance) announceMaintenance(saved.maintenanceNote);
   return { output: saved.maintenance ? 'Đã bật bảo trì.' : 'Đã tắt bảo trì.' };
 });
 async function saveTunnel(url) {

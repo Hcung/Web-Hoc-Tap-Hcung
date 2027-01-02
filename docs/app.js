@@ -419,7 +419,7 @@ function renderLessonStage(box, subj, stage) {
     box.appendChild(el('div', 'empty',
       `<h3>Môn ${esc(sname(subj))} chưa có câu cho ${esc(track.name || 'lộ trình này')}</h3>
        <p>Ngân hàng hiện có ${counts.hk1} câu HK1, ${counts.hk2} câu HK2 và ${counts.none} câu chưa xác định được học kỳ.
-       Mở lộ trình Tổng hợp để làm toàn bộ, hoặc chờ thầy phân loại thêm.</p>`));
+       Mở lộ trình Tổng hợp để làm toàn bộ, hoặc chờ Cường phân loại thêm.</p>`));
     return;
   }
 
@@ -1915,7 +1915,7 @@ function renderFeedback(root) {
   $('#fb-send', send).addEventListener('click', async () => {
     const text = textarea.value.trim();
     if (text.length < 8) {
-      toast('Viết ít nhất 8 ký tự để thầy hiểu bạn muốn nói gì', 'bad');
+      toast('Viết ít nhất 8 ký tự để Cường hiểu bạn muốn nói gì', 'bad');
       textarea.focus();
       return;
     }
@@ -1945,7 +1945,7 @@ function renderFeedback(root) {
     Feedback.sending = false;
 
     if (r.sent) {
-      status.textContent = 'Đã gửi. Thầy sẽ đọc trong bảng quản trị.';
+      status.textContent = 'Đã gửi. Cường sẽ đọc trong bảng quản trị.';
       status.style.color = 'var(--ok)';
       textarea.value = '';
       counter.textContent = '0/4000';
@@ -1957,7 +1957,7 @@ function renderFeedback(root) {
       status.style.color = 'var(--bad)';
       toast(r.error || 'Nội dung chưa hợp lệ', 'bad');
     } else {
-      status.textContent = r.saved ? 'Đã lưu trên máy, chưa gửi tới thầy. Web sẽ thử lại khi bạn mở Góp ý.'
+      status.textContent = r.saved ? 'Đã lưu trên máy, chưa gửi tới Cường. Web sẽ thử lại khi bạn mở Góp ý.'
         : 'Chưa gửi và không lưu được trên máy. Hãy sao chép nội dung trước khi rời trang.';
       status.style.color = 'var(--warn)';
       if (r.saved) {
@@ -2349,7 +2349,7 @@ function showModeration(mod, opts = {}) {
   const icon = studyIcon(kind === 'timeout' ? 'clock' : 'lock');
   const title = kind === 'timeout' ? 'Tạm khoá'
     : kind === 'kicked' ? 'Phiên đã bị đóng'
-    : kind === 'pending' ? 'Chờ thầy duyệt'
+    : kind === 'pending' ? 'Chờ Cường duyệt'
     : 'Tài khoản bị khoá';
 
   /* Nút nằm trong chuỗi HTML, không `appendChild` sau — một lần dựng là một cây DOM đầy đủ,
@@ -2363,7 +2363,7 @@ function showModeration(mod, opts = {}) {
       <h2>${esc(title)}</h2>
       ${reason ? `<p class="mod-reason">${esc(reason)}</p>` : ''}
       ${kind === 'timeout' ? '<p class="mod-count" id="mod-count"></p>' : ''}
-      ${kind === 'banned' ? '<p class="tiny">Liên hệ thầy để được mở lại.</p>' : ''}
+      ${kind === 'banned' ? '<p class="tiny">Liên hệ Cường để được mở lại.</p>' : ''}
       ${action ? `<div class="mod-act"><button class="btn primary" id="mod-act-btn">${esc(action)}</button></div>` : ''}
     </div>`;
 
@@ -2550,15 +2550,50 @@ async function checkSession() {
   } finally { checkingSession = false; }
 }
 
+let maintenanceActive = false;
+let maintenanceChannel;
+let maintenanceRevision = 0;
+
+function clearRecentLearningState() {
+  try {
+    for (const key of Object.keys(sessionStorage)) {
+      if (key.startsWith('hcung_') && (key.includes(':practice-v1:') || key.includes(':journal-route-v1'))) {
+        sessionStorage.removeItem(key);
+      }
+    }
+  } catch { /* Bộ nhớ phiên có thể bị trình duyệt chặn. */ }
+  if (typeof QuestionNav !== 'undefined') QuestionNav.detach();
+  if (typeof Progress !== 'undefined') Progress.data = null;
+  if (typeof ExamDraft !== 'undefined') ExamDraft.clear();
+}
+
+function enforceMaintenance(note, broadcast = false, revision = maintenanceRevision) {
+  if (broadcast && maintenanceChannel) maintenanceChannel.postMessage({ type: 'maintenance', note, revision });
+  if (broadcast) {
+    try { localStorage.setItem('hcung-maintenance-kick', JSON.stringify({ type: 'maintenance', note, revision, at: Date.now() })); } catch { /* Không cần đồng bộ liên tab để khóa được tab hiện tại. */ }
+  }
+  if (!maintenanceActive || revision > maintenanceRevision) {
+    maintenanceActive = true;
+    maintenanceRevision = Math.max(maintenanceRevision, Number(revision) || 0);
+    if (typeof Accounts !== 'undefined') Accounts.clear();
+    clearRecentLearningState();
+    resetSessionView();
+  }
+  const curtain = $('.curtain');
+  if (!curtain) document.body.appendChild(Status.curtain(note));
+  for (const node of $$('.topbar, #view, #gate, #sheet-auth, #mod-screen')) node.inert = true;
+}
+
 async function loadStatus() {
   const status = await Status.load();
   if (!status) return;
   const curtain = $('.curtain');
   if (status.maintenance) {
-    if (!curtain) document.body.appendChild(Status.curtain(status.note));
-    for (const node of $$('.topbar, #view, #gate, #sheet-auth, #mod-screen')) node.inert = true;
+    enforceMaintenance(status.note, !maintenanceActive, status.maintenanceRevision);
     return;
   }
+  maintenanceActive = false;
+  maintenanceRevision = Number(status.maintenanceRevision) || maintenanceRevision;
   if (curtain) { location.reload(); return; }
   const old = $('.annbar');
   if (old && old.querySelector('#ann-text').textContent !== status.announcement) old.remove();
@@ -2569,6 +2604,23 @@ async function loadStatus() {
       $('.topbar').after(bar);
     }
   }
+}
+
+function connectMaintenanceChannel() {
+  if ('BroadcastChannel' in window) {
+    maintenanceChannel = new BroadcastChannel('hcung-maintenance');
+    maintenanceChannel.addEventListener('message', event => {
+      if (event.data?.type === 'maintenance') enforceMaintenance(event.data.note, false, event.data.revision);
+    });
+  }
+  window.addEventListener('storage', event => {
+    if (event.key === 'hcung-maintenance-kick' && event.newValue) {
+      try {
+        const data = JSON.parse(event.newValue);
+        if (data.type === 'maintenance') enforceMaintenance(data.note, false, data.revision);
+      } catch { /* phiên khác gửi dữ liệu hỏng: bỏ qua */ }
+    }
+  });
 }
 
 async function connectGate() {
@@ -2621,6 +2673,7 @@ function boot() {
     fromHash();
     paint(false);
   });
+  connectMaintenanceChannel();
   showGate('login');
   connectGate();
   if (Status.api) { loadStatus(); setInterval(loadStatus, 60000); }

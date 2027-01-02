@@ -77,6 +77,8 @@ const streams = {
       maintenance: s.maintenance,
       announcement: s.announcement,
       note: s.maintenanceNote,
+      maintenanceRevision: Number(s.maintenanceRevision) || 0,
+      maintenanceChangedAt: Number(s.maintenanceChangedAt) || 0,
       // Duy trì định dạng cho trang tĩnh cũ. Lớp hiện hành do HCUNG_API quản lý.
       classes: Object.keys(s.classes || {}),
     }, req);

@@ -16,7 +16,7 @@ const Revision = {
   },
   async read(id = '') {
     const token = Accounts.token();
-    if (!token || Accounts.offline) throw new Error('Đăng nhập bằng tài khoản lớp để nhận tài liệu của thầy.');
+    if (!token || Accounts.offline) throw new Error('Đăng nhập bằng tài khoản lớp để nhận tài liệu của Cường.');
     const response = await Accounts.request('/library' + (id ? '?id=' + encodeURIComponent(id) : ''), {
       cache: 'no-store', headers: { 'x-account-token': token },
     }, id ? 30000 : 5000);
@@ -105,7 +105,7 @@ const Revision = {
   async show(root) {
     if (State.exam) return renderExamPaper(root);
     crumb(root, [{ text:'Trang chủ', go:() => goTab('home') }, { text:'Ôn theo đợt' }]);
-    const head = el('div', 'sect-title', '<h2>Ôn theo đợt</h2><span class="sub">Đề và tài liệu do thầy phát hành</span>');
+    const head = el('div', 'sect-title', '<h2>Ôn theo đợt</h2><span class="sub">Đề và tài liệu do Cường phát hành</span>');
     const wrap = el('section', 'revision-view');
     const controls = el('div', 'revision-controls');
     const periods = el('div', 'revision-periods');

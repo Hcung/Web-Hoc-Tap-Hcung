@@ -286,7 +286,7 @@ const Accounts = {
       throw new Error('tên đăng nhập 3–24 ký tự, chỉ chữ thường, số và gạch dưới');
     }
     if (typeof password !== 'string' || password.length < 6 || password.length > 128) throw new Error('Mật khẩu cần từ 6 đến 128 ký tự.');
-    if (!this.offline && !String(display || '').trim()) throw new Error('Nhập tên hiển thị để thầy nhận ra bạn.');
+    if (!this.offline && !String(display || '').trim()) throw new Error('Nhập tên hiển thị để Cường nhận ra bạn.');
     display = String(display ?? u).normalize('NFC').trim().replace(/\s+/g, ' ');
     if (display.length < 2 || display.length > 24) throw new Error('Tên hiển thị cần 2–24 ký tự.');
 
@@ -320,7 +320,7 @@ const Accounts = {
       display: String(display || '').trim() || u,
       cls: code,
       pending: true,
-      message: data.message || 'Đã gửi đăng ký. Thầy sẽ duyệt rồi em mới đăng nhập được.',
+      message: data.message || 'Đã gửi đăng ký. Cường sẽ duyệt rồi em mới đăng nhập được.',
     };
   },
 
