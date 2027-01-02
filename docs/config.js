@@ -18,4 +18,4 @@
 window.HCUNG_API = 'https://sh12-license-server.onrender.com';
 
 /* Để trống: không đọc thông báo từ máy ở nhà. Điền vào khi cần bật thông báo/bảo trì. */
-window.HCUNG_ADMIN = '';
+window.HCUNG_ADMIN = 'https://sh12-license-server.onrender.com';

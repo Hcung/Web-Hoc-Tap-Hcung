@@ -23,12 +23,13 @@ const Status = {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 2500);
     try {
-      const res = await fetch(this.api.replace(/\/$/, '') + '/api/status', {
+      const res = await fetch(this.api.replace(/\/$/, '') + '/api/quiz/config', {
         signal: ctrl.signal,
         cache: 'no-store',
       });
       if (!res.ok) return null;
-      return await res.json();
+      const data = await res.json();
+      return { ...data, note: data.maintenanceNote || data.note || '' };
     } catch {
       /* máy chủ tắt, hoặc chưa cấu hình: web vẫn phải chạy */
       return null;
