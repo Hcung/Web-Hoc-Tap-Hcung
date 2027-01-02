@@ -2676,9 +2676,21 @@ function boot() {
   connectMaintenanceChannel();
   showGate('login');
   connectGate();
-  if (Status.api) { loadStatus(); setInterval(loadStatus, 60000); }
-  setInterval(checkSession, 60000);
-  document.addEventListener('visibilitychange', checkSession);
+  if (Status.api) {
+    loadStatus();
+    setInterval(() => {
+      if (!document.hidden) loadStatus();
+    }, 5000);
+  }
+  setInterval(checkSession, 15000);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      saveExamDraft();
+      return;
+    }
+    void loadStatus();
+    void checkSession();
+  });
 }
 
 window.addEventListener('DOMContentLoaded', boot);
